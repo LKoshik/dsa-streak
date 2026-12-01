@@ -48,6 +48,11 @@ const options = {
   loader: { '.woff2': 'file' },
   assetNames: 'fonts/[name]',
   format: 'esm',
+  // Splitting lets a dynamic import() become its own file (the big card deck is loaded that way).
+  // Chunks go in dist/chunks/; their names carry a hash of the content. The service worker
+  // precaches every file in dist/, subfolders included, so a chunk also works offline.
+  splitting: true,
+  chunkNames: 'chunks/[name]-[hash]',
   target: 'es2020',
   minify: !serve,
   sourcemap: serve,

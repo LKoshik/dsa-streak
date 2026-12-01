@@ -381,7 +381,7 @@ test('path: unmount closes the sheet, removes its classes and stops listening', 
 });
 
 test('path: the Path tab is still the second tab', () => {
-  assert.deepEqual(features.map((f) => f.id), ['home', 'path', 'stats', 'settings']);
+  assert.deepEqual(features.map((f) => f.id), ['home', 'path', 'cards', 'stats', 'settings']);
   assert.equal(path.label, 'Path');
 });
 

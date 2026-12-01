@@ -58,7 +58,7 @@ afterEach(() => {
 
 test('settings is registered as the fourth screen', () => {
   assert.equal(settings.id, 'settings');
-  assert.equal(features[3], settings);
+  assert.equal(features[4], settings);
 });
 
 test('settings: new user sees goal 1, theme System, last backup Never and the Habit tip', async () => {

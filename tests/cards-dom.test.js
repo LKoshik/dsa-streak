@@ -1,0 +1,681 @@
+// The Cards tab against the pretend page, using the small stub deck (never the real one).
+import test, { afterEach, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { installFakeDom, hasText, byClass } from './helpers/fake-dom.js';
+import { createStore } from '../src/state/store.js';
+import cardsFeature, { createCardsFeature } from '../src/features/cards/index.js';
+import { features } from '../src/features/index.js';
+import { STUB_DECK, CHECK_REMARK } from './helpers/cards-stub.js';
+
+let dom;
+let saved;
+let scrolls;
+
+function setup({ hash = '', reduceMotion = false } = {}) {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  dom = installFakeDom();
+  saved = { location: globalThis.location, history: globalThis.history, window: globalThis.window };
+  globalThis.location = { hash };
+  globalThis.history = {
+    replaced: [],
+    replaceState(state, title, url) { this.replaced.push(url); globalThis.location.hash = url; },
+  };
+  globalThis.window = { matchMedia: () => ({ matches: reduceMotion }) };
+  scrolls = [];
+  Object.getPrototypeOf(document.createElement('div')).scrollIntoView = function scrollIntoView(options) {
+    scrolls.push({ el: this, options });
+  };
+}
+
+afterEach(() => {
+  mock.timers.reset();
+  mock.restoreAll();
+  if (dom) {
+    delete Object.getPrototypeOf(document.createElement('div')).scrollIntoView;
+    dom.restore();
+  }
+  for (const key of ['location', 'history', 'window']) {
+    if (saved && saved[key] === undefined) delete globalThis[key];
+    else if (saved) globalThis[key] = saved[key];
+  }
+  dom = null;
+});
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+// Mounts the screen on a fresh page and waits for the deck.
+async function mountCards({ loadDeck = async () => STUB_DECK, lang = 'python', wait = true } = {}) {
+  const store = createStore({ settings: { cardLang: lang } });
+  const calls = [];
+  const actions = {
+    setCardLang(value) {
+      calls.push(value);
+      if (['python', 'java', 'cpp'].includes(value)) store.set({ settings: { ...store.get().settings, cardLang: value } });
+      return true;
+    },
+  };
+  const root = document.createElement('main');
+  dom.body.append(root);
+  const unmount = createCardsFeature({ loadDeck }).mount(root, { store, actions, selectors: {} });
+  if (wait) await settle();
+  return { root, store, calls, unmount };
+}
+
+const tilesOf = (root) => byClass(root, 'cards-tile');
+const tileNames = (root) => tilesOf(root).map((t) => byClass(t, 'cards-tile__name')[0].textContent);
+const tileFor = (root, id) => tilesOf(root).find((t) => t.dataset.id === String(id));
+const seg = (root, value) => byClass(root, 'seg').find((s) => s.dataset.value === value);
+const chip = (root, name) => byClass(root, 'cards-chip').find((c) => c.textContent === name);
+const sheetEl = () => byClass(dom.body, 'sheet')[0];
+const mainButton = () => byClass(dom.body, 'cards-main')[0];
+const stepButton = (label) => byClass(dom.body, 'cards-step').find((b) => b.getAttribute('aria-label') === label);
+const layerKeys = () => byClass(sheetEl(), 'cards-layer').map((l) => l.classList.list().find((c) => /^cards-layer--/.test(c)).replace('cards-layer--', ''));
+const type = (input, value) => { input.value = value; input.fire('input'); };
+const searchBox = (root) => byClass(root, 'cards-search')[0];
+
+// ---------- registration ----------
+
+test('cards: the feature is registered as the third tab with its own icon', () => {
+  assert.equal(cardsFeature.id, 'cards');
+  assert.equal(cardsFeature.label, 'Cards');
+  assert.equal(cardsFeature.icon, 'cards');
+  assert.equal(typeof cardsFeature.mount, 'function');
+  assert.equal(features[2], cardsFeature);
+});
+
+// ---------- the grid ----------
+
+test('cards: shows a loading state, then the grid grouped by topic in the topic colours', async () => {
+  setup();
+  let release;
+  const slow = new Promise((resolve) => { release = resolve; });
+  const { root } = await mountCards({ loadDeck: () => slow, wait: false });
+  assert.ok(hasText(root, 'Loading cards'));
+  assert.equal(tilesOf(root).length, 0);
+  release(STUB_DECK);
+  await settle();
+  assert.ok(!hasText(root, 'Loading cards'));
+  const groups = byClass(root, 'cards-group');
+  assert.deepEqual(groups.map((g) => g.dataset.topic), ['Arrays', 'Hashing']);
+  assert.ok(groups[0].classList.contains('cards-group--green'));
+  assert.ok(groups[1].classList.contains('cards-group--purple'));
+  assert.deepEqual(tileNames(root), ['Two Sum', 'Next Permutation', 'Basic Hashing']);
+});
+
+test('cards: a card tile shows #id, name and subsection', async () => {
+  setup();
+  const { root } = await mountCards();
+  const tile = tileFor(root, 21);
+  assert.equal(byClass(tile, 'cards-tile__id')[0].textContent, '#21');
+  assert.equal(byClass(tile, 'cards-tile__name')[0].textContent, 'Two Sum');
+  assert.equal(byClass(tile, 'cards-tile__sub')[0].textContent, 'FAQs(Medium)');
+});
+
+test('cards: the language switch starts on Python and calls setCardLang', async () => {
+  setup();
+  const { root, calls, store } = await mountCards();
+  assert.equal(seg(root, 'python').getAttribute('aria-checked'), 'true');
+  assert.equal(seg(root, 'java').getAttribute('aria-checked'), 'false');
+  assert.deepEqual(byClass(root, 'cards__lang')[0].findAll((e) => e.classList.contains('seg')).map((s) => s.textContent), ['Python', 'Java', 'C++']);
+  seg(root, 'java').click();
+  await settle();
+  assert.deepEqual(calls, ['java']);
+  dom.flushFrames();
+  assert.equal(store.get().settings.cardLang, 'java');
+  assert.equal(seg(root, 'java').getAttribute('aria-checked'), 'true');
+  assert.equal(seg(root, 'python').getAttribute('aria-checked'), 'false');
+});
+
+test('cards: a missing or odd setting is shown as Python', async () => {
+  setup();
+  const { root } = await mountCards({ lang: 'klingon' });
+  assert.equal(seg(root, 'python').getAttribute('aria-checked'), 'true');
+});
+
+test('cards: a failing language save shows a toast instead of crashing', async () => {
+  setup();
+  mock.method(console, 'error', () => {});
+  const store = createStore({ settings: { cardLang: 'python' } });
+  const root = document.createElement('main');
+  dom.body.append(root);
+  createCardsFeature({ loadDeck: async () => STUB_DECK }).mount(root, { store, actions: { setCardLang: () => { throw new Error('disk full'); } }, selectors: {} });
+  await settle();
+  seg(root, 'cpp').click();
+  await settle();
+  assert.ok(hasText(dom.body, 'Could not save the language'));
+});
+
+// ---------- search, chips, patterns ----------
+
+test('search: matches name, id, topic and subsection, and updates as you type', async () => {
+  setup();
+  const { root } = await mountCards();
+  const input = searchBox(root);
+  type(input, 'perm');
+  assert.deepEqual(tileNames(root), ['Next Permutation']);
+  type(input, '#33');
+  assert.deepEqual(tileNames(root), ['Basic Hashing']);
+  type(input, 'hashing');
+  assert.deepEqual(tileNames(root), ['Basic Hashing']);
+  type(input, 'faqs');
+  assert.deepEqual(tileNames(root), ['Two Sum', 'Next Permutation']);
+  type(input, '');
+  assert.equal(tilesOf(root).length, 3);
+  assert.equal(searchBox(root), input, 'the search box itself is never rebuilt (it would lose focus)');
+});
+
+test('search: no match shows a friendly message and Clear search brings everything back', async () => {
+  setup();
+  const { root } = await mountCards();
+  const input = searchBox(root);
+  type(input, 'zebra');
+  assert.equal(tilesOf(root).length, 0);
+  assert.ok(hasText(root, 'No cards match'));
+  byClass(root, 'cards-clear')[0].click();
+  assert.equal(input.value, '');
+  assert.equal(tilesOf(root).length, 3);
+  assert.ok(!hasText(root, 'No cards match'));
+});
+
+test('chips: only topics that have cards, in sheet order, and a chip narrows the grid', async () => {
+  setup();
+  const { root } = await mountCards();
+  assert.deepEqual(byClass(root, 'cards-chip').map((c) => c.textContent), ['All', 'Arrays', 'Hashing']);
+  assert.equal(chip(root, 'All').getAttribute('aria-pressed'), 'true');
+  chip(root, 'Hashing').click();
+  assert.deepEqual(tileNames(root), ['Basic Hashing']);
+  assert.equal(chip(root, 'Hashing').getAttribute('aria-pressed'), 'true');
+  assert.equal(chip(root, 'All').getAttribute('aria-pressed'), 'false');
+  chip(root, 'All').click();
+  assert.equal(tilesOf(root).length, 3);
+});
+
+test('chips and search work together; clearing resets both', async () => {
+  setup();
+  const { root } = await mountCards();
+  chip(root, 'Hashing').click();
+  type(searchBox(root), 'permutation');
+  assert.ok(hasText(root, 'No cards match'));
+  byClass(root, 'cards-clear')[0].click();
+  assert.equal(tilesOf(root).length, 3);
+  assert.equal(chip(root, 'All').getAttribute('aria-pressed'), 'true');
+});
+
+test('patterns: the switch shows pattern tiles with problem counts, chips for their topics and search', async () => {
+  setup();
+  const { root } = await mountCards();
+  seg(root, 'patterns').click();
+  assert.deepEqual(tileNames(root), ['Hash map lookup', 'Frequency table']);
+  assert.equal(byClass(tileFor(root, 'T1'), 'cards-tile__sub')[0].textContent, '2 problems');
+  assert.equal(byClass(tileFor(root, 'T2'), 'cards-tile__sub')[0].textContent, '1 problem');
+  assert.equal(byClass(tileFor(root, 'T1'), 'cards-tile__id')[0].textContent, 'T1');
+  assert.deepEqual(byClass(root, 'cards-chip').map((c) => c.textContent), ['All', 'Arrays', 'Hashing']);
+  type(searchBox(root), 'frequency');
+  assert.deepEqual(tileNames(root), ['Frequency table']);
+  type(searchBox(root), 't1');
+  assert.deepEqual(tileNames(root), ['Hash map lookup']);
+  type(searchBox(root), 'zebra');
+  assert.ok(hasText(root, 'No patterns match'));
+  seg(root, 'cards').click();
+  type(searchBox(root), '');
+  assert.equal(tilesOf(root).length, 3);
+});
+
+test('chips: a topic chosen on one switch does not hide everything on the other', async () => {
+  setup();
+  const deck = { cards: STUB_DECK.cards, templates: [STUB_DECK.templates[0]] };   // patterns only in Arrays
+  const { root } = await mountCards({ loadDeck: async () => deck });
+  chip(root, 'Hashing').click();
+  seg(root, 'patterns').click();
+  assert.deepEqual(byClass(root, 'cards-chip').map((c) => c.textContent), ['All', 'Arrays']);
+  assert.deepEqual(tileNames(root), ['Hash map lookup'], 'a topic with no patterns is ignored');
+});
+
+test('empty deck: says so instead of showing a blank screen', async () => {
+  setup();
+  const { root } = await mountCards({ loadDeck: async () => ({ cards: [], templates: [] }) });
+  assert.ok(hasText(root, 'No cards yet'));
+  assert.equal(byClass(root, 'cards-clear').length, 0);
+});
+
+// ---------- loading problems ----------
+
+test('error: a failed load shows a message and Try again loads it', async () => {
+  setup();
+  mock.method(console, 'error', () => {});
+  let attempts = 0;
+  const { root } = await mountCards({
+    loadDeck: async () => { attempts += 1; if (attempts === 1) throw new Error('offline'); return STUB_DECK; },
+  });
+  assert.ok(hasText(root, 'could not load'));
+  assert.equal(tilesOf(root).length, 0);
+  assert.equal(byClass(root, 'cards-chip').length, 0);
+  byClass(root, 'cards-retry')[0].click();
+  assert.ok(hasText(root, 'Loading cards'));
+  await settle();
+  assert.equal(attempts, 2);
+  assert.equal(tilesOf(root).length, 3);
+  assert.ok(!hasText(root, 'could not load'));
+});
+
+test('error: a deck in the wrong shape counts as a failed load', async () => {
+  setup();
+  mock.method(console, 'error', () => {});
+  const { root } = await mountCards({ loadDeck: async () => ({ cards: 'nope' }) });
+  assert.ok(hasText(root, 'could not load'));
+  assert.equal(byClass(root, 'cards-retry').length, 1);
+});
+
+test('unmount: a deck that arrives after leaving the tab is ignored, and an open sheet is closed', async () => {
+  setup();
+  let release;
+  const slow = new Promise((resolve) => { release = resolve; });
+  const late = await mountCards({ loadDeck: () => slow, wait: false });
+  late.unmount();
+  release(STUB_DECK);
+  await settle();
+  assert.equal(tilesOf(late.root).length, 0);
+
+  const { root, unmount } = await mountCards();
+  tileFor(root, 21).click();
+  assert.ok(sheetEl());
+  unmount();
+  mock.timers.tick(1000);
+  assert.equal(byClass(dom.body, 'sheet').length, 0);
+});
+
+// ---------- the card sheet ----------
+
+test('card sheet: the question, example and pattern button are pinned; the body starts with the say-it-out-loud line', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 21).click();
+  const sheet = sheetEl();
+  const pinned = byClass(sheet, 'sheet__pinned')[0];
+  const body = byClass(sheet, 'sheet__body')[0];
+  assert.ok(hasText(sheet, 'Two Sum'), 'the name is in the header');
+  assert.ok(hasText(sheet, '#21 · Arrays'));
+  assert.ok(hasText(pinned, STUB_DECK.cards[0].question));
+  assert.ok(hasText(pinned, 'positions 0 and 1'));
+  assert.ok(hasText(pinned, 'Pattern first: Hash map lookup'));
+  assert.ok(hasText(body, 'Say your idea out loud before you reveal anything'));
+  assert.ok(!hasText(body, STUB_DECK.cards[0].question));
+  assert.deepEqual(layerKeys(), []);
+  assert.ok(sheet.classList.contains('sheet--green'));
+});
+
+test('card sheet: layers build up one at a time and the button counts them, then Start over', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 21).click();
+  const card = STUB_DECK.cards[0];
+
+  assert.equal(mainButton().textContent, 'Show clue · 1/4');
+  assert.ok(!hasText(sheetEl(), card.signal) && !hasText(sheetEl(), card.hint));
+  mainButton().click();
+  assert.deepEqual(layerKeys(), ['clue']);
+  assert.ok(hasText(sheetEl(), card.signal));
+  assert.ok(!hasText(sheetEl(), card.hint), 'the idea is still hidden');
+
+  assert.equal(mainButton().textContent, 'Show idea · 2/4');
+  mainButton().click();
+  assert.deepEqual(layerKeys(), ['clue', 'idea']);
+  for (const piece of [card.hint, card.brute, card.better, card.time, card.space]) assert.ok(hasText(sheetEl(), piece), piece);
+  assert.ok(!hasText(sheetEl(), card.trap), 'the trap is still hidden');
+
+  assert.equal(mainButton().textContent, 'Show trap · 3/4');
+  mainButton().click();
+  assert.deepEqual(layerKeys(), ['clue', 'idea', 'trap']);
+  assert.ok(hasText(sheetEl(), card.trap));
+  assert.ok(!hasText(sheetEl(), card.steps.lines[0]), 'the walk-through is still hidden');
+
+  assert.equal(mainButton().textContent, 'Walk through it · 4/4');
+  mainButton().click();
+  assert.deepEqual(layerKeys(), ['clue', 'idea', 'trap', 'steps']);
+  for (const line of card.steps.lines) assert.ok(hasText(sheetEl(), line), line);
+  assert.ok(hasText(sheetEl(), 'seen = {}'));
+
+  assert.equal(mainButton().textContent, 'Start over');
+  assert.equal(byClass(sheetEl(), 'sheet__bar-fill')[0].style.width, '100%');
+  const bodyEl = byClass(sheetEl(), 'sheet__body')[0];
+  bodyEl.scrollTop = 200;
+  mainButton().click();
+  assert.deepEqual(layerKeys(), []);
+  assert.equal(bodyEl.scrollTop, 0);
+  assert.equal(mainButton().textContent, 'Show clue · 1/4');
+  assert.equal(byClass(sheetEl(), 'sheet__bar-fill')[0].style.width, '0%');
+});
+
+test('card sheet: only the newest layer is marked new, and it is scrolled into view', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 21).click();
+  mainButton().click();
+  mainButton().click();
+  const fresh = byClass(sheetEl(), 'is-new');
+  assert.equal(fresh.length, 1);
+  assert.ok(fresh[0].classList.contains('cards-layer--idea'));
+  const last = scrolls[scrolls.length - 1];
+  assert.equal(last.el, fresh[0]);
+  assert.deepEqual(last.options, { behavior: 'smooth', block: 'start' });
+});
+
+test('card sheet: reduced motion scrolls instantly', async () => {
+  setup({ reduceMotion: true });
+  const { root } = await mountCards();
+  tileFor(root, 21).click();
+  mainButton().click();
+  assert.equal(scrolls.length, 1);
+  assert.equal(scrolls[0].options.behavior, 'instant');
+});
+
+test('card sheet: a mini card shows its idea and its trap, and has no walk-through', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 33).click();
+  assert.equal(mainButton().textContent, 'Show idea · 1/2');
+  mainButton().click();
+  assert.ok(hasText(sheetEl(), STUB_DECK.cards[2].idea));
+  assert.equal(mainButton().textContent, 'Show trap · 2/2');
+  mainButton().click();
+  assert.deepEqual(layerKeys(), ['idea', 'trap']);
+  assert.equal(mainButton().textContent, 'Start over');
+  assert.ok(!hasText(sheetEl(), 'Walk through it'));
+});
+
+test('card sheet: the language trap shows only the chosen language, never the check remark', async () => {
+  setup();
+  const { root } = await mountCards({ lang: 'java' });
+  tileFor(root, 26).click();
+  assert.deepEqual(byClass(dom.body, 'cards-main').map((b) => b.textContent), ['Show idea · 1/3']);
+  for (let i = 0; i < 3; i += 1) {
+    assert.ok(!hasText(dom.body, 'AUTHOR ONLY') && !hasText(dom.body, CHECK_REMARK), 'check is hidden at step ' + i);
+    mainButton().click();
+  }
+  assert.ok(hasText(sheetEl(), 'JAVA-TRAP'));
+  assert.ok(hasText(sheetEl(), 'Language trap · Java'));
+  assert.ok(!hasText(sheetEl(), 'PYTHON-TRAP') && !hasText(sheetEl(), 'CPP-TRAP'));
+  assert.ok(!hasText(dom.body, 'AUTHOR ONLY') && !hasText(dom.body, CHECK_REMARK));
+  assert.ok(hasText(sheetEl(), STUB_DECK.cards[1].trap), 'the plain trap shows too');
+});
+
+test('card sheet: changing the language while a card is open updates the language trap and keeps the reveal state', async () => {
+  setup();
+  const { root, store } = await mountCards();
+  tileFor(root, 26).click();
+  mainButton().click();
+  mainButton().click();
+  assert.ok(hasText(sheetEl(), 'PYTHON-TRAP'));
+  store.set({ settings: { cardLang: 'cpp' } });
+  dom.flushFrames();
+  assert.ok(hasText(sheetEl(), 'CPP-TRAP'));
+  assert.ok(!hasText(sheetEl(), 'PYTHON-TRAP'));
+  assert.deepEqual(layerKeys(), ['idea', 'trap'], 'still two layers shown');
+  assert.equal(seg(root, 'cpp').getAttribute('aria-checked'), 'true');
+});
+
+test('card sheet: a card without a language trap shows no trap box', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 21).click();
+  for (let i = 0; i < 3; i += 1) mainButton().click();
+  assert.equal(byClass(sheetEl(), 'cards-langtrap').length, 0);
+});
+
+test('card sheet: a card with nothing to reveal disables the main button', async () => {
+  setup();
+  const empty = { ...STUB_DECK.cards[2], id: 77, trap: '', idea: '', bites: {} };
+  const { root } = await mountCards({ loadDeck: async () => ({ cards: [empty], templates: [] }) });
+  tileFor(root, 77).click();
+  assert.equal(mainButton().getAttribute('disabled'), '');
+  assert.ok(hasText(mainButton(), 'Nothing more to show'));
+});
+
+test('card sheet: pseudocode comments are dimmer, and code blocks do not wrap', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 21).click();
+  for (let i = 0; i < 4; i += 1) mainButton().click();
+  const comments = byClass(sheetEl(), 'cards-code__comment');
+  assert.deepEqual(comments.map((c) => c.textContent), ['// the partner we want']);
+  const lines = byClass(sheetEl(), 'cards-code__line');
+  assert.equal(lines.length, 5);
+  assert.equal(byClass(sheetEl(), 'cards-code').length, 1);
+  assert.ok(lines[2].textContent.includes('need = target - x'));
+  const css = readFileSync(new URL('../src/styles/cards.css', import.meta.url), 'utf8');
+  assert.match(css, /\.cards-code__line\s*\{[^}]*white-space:\s*pre;/);
+  assert.match(css, /\.cards-code\s*\{[^}]*overflow-x:\s*auto;/);
+});
+
+test('card sheet: previous and next follow the list on the grid and stop at the ends', async () => {
+  setup();
+  const { root } = await mountCards();
+  chip(root, 'Arrays').click();
+  tileFor(root, 21).click();
+  assert.equal(stepButton('Previous card').getAttribute('disabled'), '');
+  assert.equal(stepButton('Next card').getAttribute('disabled'), null);
+  const first = sheetEl();
+  mainButton().click();
+  stepButton('Next card').click();
+  assert.equal(sheetEl(), first, 'same colour: the same sheet is redrawn');
+  assert.ok(hasText(sheetEl(), 'Next Permutation'));
+  assert.deepEqual(layerKeys(), [], 'a new card starts with nothing revealed');
+  assert.equal(stepButton('Next card').getAttribute('disabled'), '', 'Hashing is not on this grid, so 26 is the last');
+  stepButton('Next card').click();
+  assert.ok(hasText(sheetEl(), 'Next Permutation'));
+  stepButton('Previous card').click();
+  assert.ok(hasText(sheetEl(), 'Two Sum'));
+});
+
+test('card sheet: next can cross into another topic, which opens one sheet in the new colour', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 26).click();
+  stepButton('Next card').click();
+  mock.timers.tick(1000);
+  assert.equal(byClass(dom.body, 'sheet').length, 1);
+  assert.ok(hasText(sheetEl(), 'Basic Hashing'));
+  assert.ok(sheetEl().classList.contains('sheet--purple'));
+  assert.equal(stepButton('Next card').getAttribute('disabled'), '');
+  stepButton('Previous card').click();
+  mock.timers.tick(1000);
+  assert.ok(hasText(sheetEl(), 'Next Permutation'));
+  assert.ok(sheetEl().classList.contains('sheet--green'));
+});
+
+test('card sheet: previous and next respect the search', async () => {
+  setup();
+  const { root } = await mountCards();
+  type(searchBox(root), 'two');
+  tileFor(root, 21).click();
+  assert.equal(stepButton('Previous card').getAttribute('disabled'), '');
+  assert.equal(stepButton('Next card').getAttribute('disabled'), '');
+});
+
+test('card sheet: closing it forgets it, and a new tap opens fresh', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 21).click();
+  mainButton().click();
+  byClass(sheetEl(), 'sheet__close')[0].click();
+  mock.timers.tick(1000);
+  assert.equal(byClass(dom.body, 'sheet').length, 0);
+  tileFor(root, 21).click();
+  assert.deepEqual(layerKeys(), []);
+  assert.equal(mainButton().textContent, 'Show clue · 1/4');
+});
+
+// ---------- the pattern sheet ----------
+
+test('pattern sheet: "use when" is pinned, the body has the template, variants, Remember, language trap and problems', async () => {
+  setup();
+  const { root } = await mountCards({ lang: 'cpp' });
+  seg(root, 'patterns').click();
+  tileFor(root, 'T1').click();
+  const sheet = sheetEl();
+  const pinned = byClass(sheet, 'sheet__pinned')[0];
+  const body = byClass(sheet, 'sheet__body')[0];
+  assert.ok(hasText(sheet, 'Hash map lookup'));
+  assert.ok(hasText(pinned, 'Use when'));
+  assert.ok(hasText(pinned, STUB_DECK.templates[0].useWhen));
+  assert.ok(!hasText(body, STUB_DECK.templates[0].useWhen));
+  assert.ok(hasText(body, 'seen = {}'));
+  assert.ok(hasText(body, 'Count instead of find'));
+  assert.ok(hasText(body, 'counts[x] += 1'));
+  assert.ok(hasText(body, 'Remember'));
+  assert.ok(hasText(body, 'Check the map BEFORE you add the current item.'));
+  assert.ok(hasText(body, 'Language trap · C++'));
+  assert.ok(hasText(body, 'T1-CPP'));
+  assert.ok(!hasText(body, 'T1-PYTHON') && !hasText(body, 'T1-JAVA'));
+  assert.ok(hasText(body, 'Problems that use it'));
+  assert.deepEqual(byClass(sheet, 'cards-code__comment').map((c) => c.textContent), ['// the partner we want']);
+  assert.equal(byClass(sheet, 'sheet__footer')[0].classList.contains('is-hidden'), true);
+  assert.equal(byClass(sheet, 'sheet__bar')[0].classList.contains('is-hidden'), true);
+});
+
+test('pattern sheet: a bare pattern shows no variants, no Remember and no language trap', async () => {
+  setup();
+  const { root } = await mountCards();
+  seg(root, 'patterns').click();
+  tileFor(root, 'T2').click();
+  const body = byClass(sheetEl(), 'sheet__body')[0];
+  assert.ok(hasText(body, 'count = {}'));
+  assert.ok(!hasText(body, 'Remember'));
+  assert.equal(byClass(body, 'cards-variant').length, 0);
+  assert.equal(byClass(body, 'cards-langtrap').length, 0);
+});
+
+test('pattern sheet: problems with a card are buttons that open it; others are plain #id text', async () => {
+  setup();
+  const { root } = await mountCards();
+  seg(root, 'patterns').click();
+  tileFor(root, 'T1').click();
+  const buttons = byClass(sheetEl(), 'cards-member');
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0].tagName, 'button');
+  assert.ok(buttons[0].textContent.includes('#21'));
+  const plain = byClass(sheetEl(), 'cards-member--plain');
+  assert.equal(plain.length, 1);
+  assert.equal(plain[0].textContent, '#40');
+  assert.equal(plain[0].tagName, 'span');
+  assert.equal(plain[0].listeners.click, undefined, 'plain text is not tappable');
+
+  buttons[0].click();
+  mock.timers.tick(1000);
+  assert.equal(byClass(dom.body, 'sheet').length, 1);
+  assert.ok(hasText(sheetEl(), 'Two Sum'));
+  assert.ok(hasText(sheetEl(), 'Pattern first: Hash map lookup'));
+  // Opened from the patterns grid: previous / next walk the whole deck.
+  assert.equal(stepButton('Previous card').getAttribute('disabled'), '');
+  assert.equal(stepButton('Next card').getAttribute('disabled'), null);
+});
+
+test('card sheet: "Pattern first" opens the pattern, and the pattern leads back to the card', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 21).click();
+  byClass(sheetEl(), 'cards-pattern-btn')[0].click();
+  mock.timers.tick(1000);
+  assert.equal(byClass(dom.body, 'sheet').length, 1);
+  assert.ok(hasText(sheetEl(), 'Use when'));
+  assert.ok(hasText(sheetEl(), 'Hash map lookup'));
+  byClass(sheetEl(), 'cards-member')[0].click();
+  mock.timers.tick(1000);
+  assert.ok(hasText(sheetEl(), 'Two Sum'));
+});
+
+test('card sheet: a card with no pattern has no Pattern first button', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 26).click();
+  assert.equal(byClass(sheetEl(), 'cards-pattern-btn').length, 0);
+});
+
+// ---------- deep link ----------
+
+test('deep link: #/cards/21 opens card 21, then the address is plain #/cards', async () => {
+  setup({ hash: '#/cards/21' });
+  const { root } = await mountCards();
+  assert.ok(sheetEl(), 'a sheet is open');
+  assert.ok(hasText(sheetEl(), 'Two Sum'));
+  assert.equal(tilesOf(root).length, 3, 'the grid is behind it');
+  assert.deepEqual(history.replaced, ['#/cards']);
+  assert.equal(location.hash, '#/cards');
+});
+
+test('deep link: #/cards/T1 opens the pattern', async () => {
+  setup({ hash: '#/cards/T1' });
+  await mountCards();
+  assert.ok(hasText(sheetEl(), 'Hash map lookup'));
+  assert.ok(hasText(sheetEl(), 'Use when'));
+  assert.equal(location.hash, '#/cards');
+});
+
+for (const hash of ['#/cards/999', '#/cards/T99']) {
+  test(`deep link: an unknown id (${hash}) just shows the grid and still cleans the address`, async () => {
+    setup({ hash });
+    const { root } = await mountCards();
+    assert.equal(byClass(dom.body, 'sheet').length, 0);
+    assert.equal(tilesOf(root).length, 3);
+    assert.deepEqual(history.replaced, ['#/cards']);
+    assert.equal(location.hash, '#/cards');
+  });
+}
+
+test('deep link: something that is not a card link is ignored and left alone', async () => {
+  setup({ hash: '#/cards/banana' });
+  const { root } = await mountCards();
+  assert.equal(byClass(dom.body, 'sheet').length, 0);
+  assert.equal(tilesOf(root).length, 3);
+  assert.deepEqual(history.replaced, []);
+});
+
+test('deep link: plain #/cards opens nothing and leaves the address alone', async () => {
+  setup({ hash: '#/cards' });
+  await mountCards();
+  assert.equal(byClass(dom.body, 'sheet').length, 0);
+  assert.deepEqual(history.replaced, []);
+});
+
+test('deep link: waits for the deck, and survives a failed first load', async () => {
+  setup({ hash: '#/cards/26' });
+  mock.method(console, 'error', () => {});
+  let attempts = 0;
+  const { root } = await mountCards({
+    loadDeck: async () => { attempts += 1; if (attempts === 1) throw new Error('offline'); return STUB_DECK; },
+  });
+  assert.equal(byClass(dom.body, 'sheet').length, 0);
+  assert.deepEqual(history.replaced, [], 'the link is kept until the card could open');
+  byClass(root, 'cards-retry')[0].click();
+  await settle();
+  assert.ok(hasText(sheetEl(), 'Next Permutation'));
+  assert.deepEqual(history.replaced, ['#/cards']);
+});
+
+// ---------- house rules (read from the source) ----------
+
+test('house rules: card text never goes through innerHTML, and the language is saved through actions.setCardLang', () => {
+  const files = [
+    ...readdirSync(new URL('../src/features/cards/', import.meta.url)).map((f) => new URL(`../src/features/cards/${f}`, import.meta.url)),
+    new URL('../src/ui/sheet.js', import.meta.url),
+  ];
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML/.test(source), `${file.pathname} must not use innerHTML`);
+  }
+  const screen = readFileSync(new URL('../src/features/cards/index.js', import.meta.url), 'utf8');
+  assert.match(screen, /actions\.setCardLang\(/);
+  assert.ok(!/\.check\b/.test(screen), 'the screen never reads the author-only check field');
+  assert.ok(!/\b(solves|streak|xp|freezes?)\b/i.test(screen.replace(/\/\/.*$/gm, '')), 'the screen does not touch solves, streak, XP or freezes');
+  const model = readFileSync(new URL('../src/features/cards/model.js', import.meta.url), 'utf8');
+  assert.ok(!/\.check\b/.test(model.replace(/\/\/.*$/gm, '')), 'the model never reads the check field');
+});
+
+test('styles: five tabs fit, and the rule that makes the bar five columns beats main.css', () => {
+  const css = readFileSync(new URL('../src/styles/cards.css', import.meta.url), 'utf8');
+  assert.match(css, /#app \.nav \{[^}]*grid-template-columns:\s*repeat\(5,/);
+  const main = readFileSync(new URL('../src/styles/main.css', import.meta.url), 'utf8');
+  assert.equal(main.split('\n')[0], "@import './cards.css';", 'the import must be the very first line');
+  assert.ok(main.indexOf("@import './cards.css';") < main.indexOf('@font-face'));
+});

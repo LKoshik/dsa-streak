@@ -1,3 +1,4 @@
+@import './cards.css';
 /* DSA Streak styles. Mobile first. Duolingo-inspired, dark mode first-class.
    The theme is the data-theme attribute on <html>: "light", "dark", or "system" (follows the phone).
 

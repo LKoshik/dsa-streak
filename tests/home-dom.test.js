@@ -324,8 +324,8 @@ test('home: unmount stops listening to the store', async () => {
 test('nav: marks the active tab', () => {
   dom = installFakeDom();
   const nav = createNav(features);
-  assert.equal(nav.el.children.length, 4);
-  assert.deepEqual(features.map((f) => f.id), ['home', 'path', 'stats', 'settings']);
+  assert.equal(nav.el.children.length, 5);
+  assert.deepEqual(features.map((f) => f.id), ['home', 'path', 'cards', 'stats', 'settings']);
   nav.setActive('stats');
   const active = byClass(nav.el, 'is-active');
   assert.equal(active.length, 1);

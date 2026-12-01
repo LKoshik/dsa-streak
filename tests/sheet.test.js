@@ -113,3 +113,67 @@ test('sheet: only one sheet is open at a time', () => {
   assert.equal(second.isOpen(), true);
   assert.ok(dom.body.classList.contains('has-sheet'));
 });
+
+// ---------- pinned slot ----------
+
+test('sheet: pinned shows between the header and the body, and stays out of the scrolling body', () => {
+  setup();
+  const sheet = openSheet({ title: 'A', pinned: h('p', null, 'pinned question'), body: h('p', null, 'scrolling body'), footer: h('p', null, 'foot') });
+  const pinned = byClass(sheet.el, 'sheet__pinned')[0];
+  const body = byClass(sheet.el, 'sheet__body')[0];
+  assert.ok(pinned, 'the pinned slot exists');
+  assert.ok(hasText(pinned, 'pinned question'));
+  assert.ok(!hasText(body, 'pinned question'), 'pinned content is not inside the scrolling body');
+  const panel = pinned.parent;
+  const order = panel.children.map((c) => c.attrs.class.split(' ')[0]);
+  assert.ok(order.indexOf('sheet__grab') < order.indexOf('sheet__pinned'));
+  assert.ok(order.indexOf('sheet__pinned') < order.indexOf('sheet__body'));
+  assert.ok(order.indexOf('sheet__body') < order.indexOf('sheet__footer'));
+});
+
+test('sheet: pinned takes a list of elements', () => {
+  setup();
+  const sheet = openSheet({ title: 'A', pinned: [h('p', null, 'one'), h('p', null, 'two')] });
+  const pinned = byClass(sheet.el, 'sheet__pinned')[0];
+  assert.equal(pinned.children.length, 2);
+});
+
+test('sheet: update({ pinned }) changes, adds and removes the pinned slot, and the body keeps its scroll position', () => {
+  setup();
+  const sheet = openSheet({ title: 'A', pinned: h('p', null, 'first'), body: h('p', null, 'x') });
+  const body = byClass(sheet.el, 'sheet__body')[0];
+  body.scrollTop = 80;
+  sheet.update({ pinned: h('p', null, 'second') });
+  assert.ok(hasText(sheet.el, 'second') && !hasText(sheet.el, 'first'));
+  assert.equal(body.scrollTop, 80);
+  sheet.update({ pinned: null });
+  assert.equal(byClass(sheet.el, 'sheet__pinned').length, 0);
+  assert.equal(byClass(sheet.el, 'sheet__body')[0], body, 'the same body element stays');
+  sheet.update({ pinned: [h('p', null, 'back')] });
+  assert.ok(hasText(byClass(sheet.el, 'sheet__pinned')[0], 'back'));
+  sheet.update({ title: 'only the title changes' });
+  assert.ok(hasText(byClass(sheet.el, 'sheet__pinned')[0], 'back'), 'an update without pinned leaves it alone');
+});
+
+test('sheet: callers that do not pass pinned get exactly the old layout', () => {
+  setup();
+  const sheet = openSheet({ title: 'A', body: h('p', null, 'body'), footer: h('p', null, 'foot') });
+  assert.equal(byClass(sheet.el, 'sheet__pinned').length, 0, 'no pinned element in the page');
+  const body = byClass(sheet.el, 'sheet__body')[0];
+  const panel = body.parent;
+  assert.deepEqual(panel.children.map((c) => c.attrs.class.split(' ')[0]), ['sheet__grab', 'sheet__body', 'sheet__footer']);
+  body.scrollTop = 40;
+  sheet.update({ body: h('p', null, 'new body') });
+  assert.equal(body.scrollTop, 40);
+  sheet.update({ pinned: undefined });
+  assert.equal(byClass(sheet.el, 'sheet__pinned').length, 0);
+  assert.deepEqual(panel.children.map((c) => c.attrs.class.split(' ')[0]), ['sheet__grab', 'sheet__body', 'sheet__footer']);
+});
+
+test('sheet: empty entries in a pinned list are skipped', () => {
+  setup();
+  const sheet = openSheet({ title: 'A', pinned: [h('p', null, 'one'), null, false, undefined, h('p', null, 'two')] });
+  assert.equal(byClass(sheet.el, 'sheet__pinned')[0].children.length, 2);
+  sheet.update({ pinned: [null, false] });
+  assert.equal(byClass(sheet.el, 'sheet__pinned').length, 0, 'a list of only empty entries hides the slot');
+});

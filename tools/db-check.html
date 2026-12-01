@@ -34,7 +34,62 @@
       try { await fn(); } catch (e) { line(false, text + ' (error: ' + e.message + ')'); }
     }
 
+    // The upgrade check. It builds a database exactly the way version 1 of the app did (two stores, no notes),
+    // fills it with known data, then opens it with the NEW db.js, which must upgrade it to version 2
+    // without losing or changing a single solve or setting.
+    async function upgradeSuite() {
+      await attempt('upgrade from version 1', async () => {
+        await db.deleteDatabase();
+        const oldSettings = {
+          key: 'main', goalHistory: [{ from: '0000-01-01', goal: 1 }, { from: '2026-02-01', goal: 3 }], theme: 'dark',
+          currentTopic: 'Graphs', currentProblemId: 12, skippedIds: [4], lastBackupAt: 1700000000000,
+        }; // no soundOn and no cardLang: this is what an older phone has saved
+        await new Promise((resolve, reject) => {
+          const req = indexedDB.open('dsa-streak', 1);
+          req.onupgradeneeded = () => {
+            req.result.createObjectStore('solves', { keyPath: 'problemId' });
+            req.result.createObjectStore('settings', { keyPath: 'key' });
+          };
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const old = req.result;
+            const tx = old.transaction(['solves', 'settings'], 'readwrite');
+            tx.objectStore('solves').put({ problemId: 11, day: '2026-03-01', at: 1111 });
+            tx.objectStore('solves').put({ problemId: 12, day: '2026-03-02', at: 2222 });
+            tx.objectStore('solves').put({ problemId: 13, day: '2026-03-02', at: 3333 });
+            tx.objectStore('settings').put(oldSettings);
+            tx.oncomplete = () => { old.close(); resolve(); };
+            tx.onerror = () => reject(tx.error);
+          };
+        });
+        // Now open it the way the new app does.
+        const opened = await db.openDb();
+        check('upgrade: database is now version 2', opened.version === 2);
+        check('upgrade: the notes store exists, and solves and settings are still there',
+          opened.objectStoreNames.contains('notes') && opened.objectStoreNames.contains('solves') && opened.objectStoreNames.contains('settings'));
+        const data = await db.loadAll();
+        check('upgrade: all 3 solves are still there, unchanged',
+          JSON.stringify(data.solves.map((x) => [x.problemId, x.day, x.at]).sort((a, b) => a[0] - b[0]))
+            === JSON.stringify([[11, '2026-03-01', 1111], [12, '2026-03-02', 2222], [13, '2026-03-02', 3333]]));
+        const kept = data.settings;
+        check('upgrade: old settings are unchanged (goals, theme, topic, pointer, skipped, last backup)',
+          JSON.stringify(kept.goalHistory) === JSON.stringify(oldSettings.goalHistory) && kept.theme === 'dark'
+          && kept.currentTopic === 'Graphs' && kept.currentProblemId === 12 && JSON.stringify(kept.skippedIds) === '[4]'
+          && kept.lastBackupAt === 1700000000000);
+        check('upgrade: missing settings get their defaults (soundOn true, cardLang python)', kept.soundOn === true && kept.cardLang === 'python');
+        check('upgrade: notes start empty', JSON.stringify(data.notes) === '{}');
+        await actions.init();
+        check('upgrade: the app state loads the old data and has no notes',
+          actions.store.get().solves.length === 3 && Object.keys(actions.store.get().notes).length === 0);
+        await actions.saveNote('c:11', 'a note on an upgraded database');
+        const after = await db.loadAll();
+        check('upgrade: a note can be saved now, and the solves are still 3',
+          after.notes['c:11'] && after.notes['c:11'].text === 'a note on an upgraded database' && after.solves.length === 3);
+      });
+    }
+
     async function mainSuite() {
+      await upgradeSuite();
       await attempt('fresh start', async () => {
         await db.deleteDatabase();
         await actions.init();
@@ -43,6 +98,7 @@
         check('first run: default settings', s.settings.theme === 'system' && s.settings.currentTopic === null
           && s.settings.lastBackupAt === null && s.settings.goalHistory.length === 1
           && s.settings.goalHistory[0].from === '0000-01-01' && s.settings.goalHistory[0].goal === 1);
+        check('first run: no notes, card language is python', Object.keys(s.notes).length === 0 && s.settings.cardLang === 'python');
       });
 
       await attempt('save', async () => {
@@ -75,18 +131,70 @@
         check('settings: theme and current topic saved', settings.theme === 'dark' && settings.currentTopic === 'Graphs');
       });
 
+      await attempt('notes', async () => {
+        check('notes: saveNote returns true', (await actions.saveNote('c:21', 'first')) === true);
+        await actions.saveNote('t:T4', 'pattern note');
+        let saved = await db.loadAll();
+        check('notes: both notes are in the database', saved.notes['c:21'].text === 'first' && saved.notes['t:T4'].text === 'pattern note');
+        check('notes: a note has text and updatedAt (a number)', typeof saved.notes['c:21'].updatedAt === 'number' && Object.keys(saved.notes['c:21']).length === 2);
+        check('notes: store matches database', JSON.stringify(actions.store.get().notes) === JSON.stringify(saved.notes));
+        await actions.saveNote('c:21', 'second');
+        saved = await db.loadAll();
+        check('notes: saving the same key again replaces the note', saved.notes['c:21'].text === 'second' && Object.keys(saved.notes).length === 2);
+        check('notes: a bad key or a text over the limit is refused',
+          (await actions.saveNote('c:99999', 'x')) === false && (await actions.saveNote('c:1', 'x'.repeat(10001))) === false);
+        check('notes: nothing was saved by the refused calls', Object.keys((await db.loadAll()).notes).length === 2);
+        await actions.saveNote('t:T4', '   ');
+        saved = await db.loadAll();
+        check('notes: empty text deletes the note', !('t:T4' in saved.notes) && !('t:T4' in actions.store.get().notes));
+        check('notes: saving notes did not change the solves',
+          saved.solves.length === 1 && saved.solves[0].problemId === 1 && actions.store.get().settings.lastBackupAt === null);
+        await actions.setCardLang('java');
+        await actions.setCardLang('rust');
+        check('card language: java is saved, rust is ignored', (await db.loadAll()).settings.cardLang === 'java');
+      });
+
+      await attempt('backup with notes', async () => {
+        const { text } = await actions.exportBackup();
+        const file = JSON.parse(text);
+        check('backup: version 2 with the notes list', file.version === 2 && file.notes.length === 1 && file.notes[0].key === 'c:21');
+        check('backup: cardLang is not in the file', !('cardLang' in file.settings));
+        await actions.saveNote('c:30', 'added after the backup');
+        const result = await actions.importBackup(text);
+        const after = await db.loadAll();
+        check('backup: importing a version 2 file replaces the notes', result.ok && result.noteCount === 1
+          && Object.keys(after.notes).join() === 'c:21' && after.settings.cardLang === 'java');
+        file.version = 1;
+        delete file.notes;
+        const v1 = await actions.importBackup(JSON.stringify(file));
+        check('backup: importing a version 1 file keeps the notes', v1.ok && v1.noteCount === 0 && Object.keys((await db.loadAll()).notes).join() === 'c:21');
+      });
+
       await attempt('replaceAll rolls back', async () => {
         const before = await db.loadAll();
         let rejected = false;
         try {
           // The second solve has no problemId, so the database refuses it.
-          await db.replaceAll({ solves: [{ problemId: 7, day: '2026-01-01', at: 1 }, { day: '2026-01-02', at: 2 }], settings: before.settings });
+          await db.replaceAll({ solves: [{ problemId: 7, day: '2026-01-01', at: 1 }, { day: '2026-01-02', at: 2 }], settings: before.settings, notes: [] });
         } catch { rejected = true; }
         const after = await db.loadAll();
         check('replaceAll: bad data is rejected', rejected);
-        check('replaceAll: nothing changed after the failure',
+        check('replaceAll: nothing changed after the failure (solves, settings AND notes)',
           JSON.stringify(after.solves) === JSON.stringify(before.solves)
-          && JSON.stringify(after.settings) === JSON.stringify(before.settings));
+          && JSON.stringify(after.settings) === JSON.stringify(before.settings)
+          && JSON.stringify(after.notes) === JSON.stringify(before.notes) && Object.keys(before.notes).length > 0);
+        // A bad NOTE (no key) in the list must also cancel everything, including the solves.
+        rejected = false;
+        try {
+          await db.replaceAll({ solves: [{ problemId: 8, day: '2026-01-01', at: 1 }], settings: before.settings, notes: [{ text: 'no key', updatedAt: 1 }] });
+        } catch { rejected = true; }
+        const after2 = await db.loadAll();
+        check('replaceAll: a bad note is rejected and nothing changed',
+          rejected && JSON.stringify(after2.solves) === JSON.stringify(before.solves) && JSON.stringify(after2.notes) === JSON.stringify(before.notes));
+        rejected = false;
+        try { await db.replaceAll({ solves: [], settings: before.settings, notes: null }); } catch { rejected = true; }
+        check('replaceAll: notes that are not a list are rejected and nothing changed',
+          rejected && JSON.stringify((await db.loadAll()).solves) === JSON.stringify(before.solves));
       });
 
       await attempt('replaceAll works', async () => {
@@ -94,6 +202,15 @@
         await db.replaceAll({ solves: [{ problemId: 5, day: '2026-01-01', at: 1 }, { problemId: 6, day: '2026-01-02', at: 2 }], settings: { ...settings, theme: 'light' } });
         const after = await db.loadAll();
         check('replaceAll: good data replaces everything', after.solves.length === 2 && after.settings.theme === 'light');
+        check('replaceAll: notes left out (undefined) are kept', Object.keys(after.notes).join() === 'c:21');
+        await db.replaceAll({ solves: after.solves, settings: after.settings, notes: [{ key: 't:T2', text: 'from a list', updatedAt: 9 }] });
+        const listed = await db.loadAll();
+        check('replaceAll: a notes list replaces the notes', Object.keys(listed.notes).join() === 't:T2' && listed.notes['t:T2'].updatedAt === 9);
+        await db.putNote({ key: 'c:5', text: 'direct', updatedAt: 1, junk: 'x' });
+        await db.deleteNote('t:T2');
+        const direct = await db.loadAll();
+        check('putNote and deleteNote work (and only 3 fields are stored)',
+          Object.keys(direct.notes).join() === 'c:5' && Object.keys(direct.notes['c:5']).sort().join() === 'text,updatedAt');
       });
 
       await attempt('persistence call', async () => {
@@ -102,7 +219,11 @@
       });
 
       // Prepare the reload test: leave one known record, then ask for a reload.
-      await db.replaceAll({ solves: [{ problemId: 42, day: '2026-01-01', at: 1 }], settings: (await db.loadAll()).settings });
+      await db.replaceAll({
+        solves: [{ problemId: 42, day: '2026-01-01', at: 1 }],
+        settings: (await db.loadAll()).settings,
+        notes: [{ key: 'c:42', text: 'still here after reload', updatedAt: 5 }],
+      });
       sessionStorage.setItem('dbcheck-stage', 'reloaded');
       out.appendChild(document.createTextNode('\nLast check: press the button to reload the page and see if the data survived.\n'));
       const button = document.createElement('button');
@@ -117,6 +238,7 @@
         const data = await db.loadAll();
         check('data survived the reload', data.solves.length === 1 && data.solves[0].problemId === 42);
         check('settings survived the reload', data.settings.theme === 'light');
+        check('notes survived the reload', data.notes['c:42'] && data.notes['c:42'].text === 'still here after reload' && data.notes['c:42'].updatedAt === 5);
         await db.deleteDatabase();
       });
     }

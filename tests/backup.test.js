@@ -5,6 +5,7 @@ import {
   buildBackup, validateBackup, parseBackup, backupToState, backupFileName, needsBackupReminder,
   BACKUP_APP, BACKUP_VERSION,
 } from '../src/core/backup.js';
+import { MAX_NOTE_CHARS } from '../src/core/notes.js';
 import { TOPICS } from '../src/core/catalog.js';
 import { addDays } from '../src/core/dates.js';
 
@@ -73,7 +74,8 @@ test('validateBackup: not an object', () => {
 test('validateBackup: wrong app or version', () => {
   failsWith(withChange((d) => { d.app = 'other-app'; }), /not a DSA Streak backup/);
   failsWith(withChange((d) => { delete d.app; }), /not a DSA Streak backup/);
-  failsWith(withChange((d) => { d.version = 2; }), /version/);
+  failsWith(withChange((d) => { d.version = 3; }), /version/);
+  failsWith(withChange((d) => { d.version = 0; }), /version/);
   failsWith(withChange((d) => { d.version = '1'; }), /version/);
   failsWith(withChange((d) => { delete d.version; }), /version/);
 });
@@ -214,7 +216,7 @@ test('parseBackup: valid text returns the data, bad content returns the errors',
   const result = parseBackup(text);
   assert.equal(result.ok, true);
   assert.deepEqual(result.data, good());
-  const bad = parseBackup(JSON.stringify({ ...good(), version: 2 }));
+  const bad = parseBackup(JSON.stringify({ ...good(), version: 3 }));
   assert.equal(bad.ok, false);
   assert.equal(bad.data, null);
 });
@@ -245,7 +247,7 @@ test('backupToState: drops unknown fields', () => {
   data.settings.junk = 2;
   data.solves[0].note = 'x';
   const state = backupToState(data);
-  assert.deepEqual(Object.keys(state), ['solves', 'settings']);
+  assert.deepEqual(Object.keys(state), ['solves', 'settings', 'notes']);
   assert.deepEqual(Object.keys(state.solves[0]), ['problemId', 'day', 'at']);
   assert.deepEqual(Object.keys(state.settings).sort(), ['currentProblemId', 'currentTopic', 'goalHistory', 'lastBackupAt', 'skippedIds', 'theme']);
 });
@@ -310,4 +312,185 @@ test('needsBackupReminder: no solves and never backed up means no reminder', () 
 test('needsBackupReminder: a backup or solve dated after today does not trigger it', () => {
   assert.equal(needsBackupReminder(oneSolve, noon(50), day(10)), false);
   assert.equal(needsBackupReminder([{ problemId: 1, day: day(30), at: 1 }], null, day(10)), false);
+});
+
+// ---------- notes and version 2 ----------
+
+const NOTES = () => ({
+  't:T4': { text: 'sliding window: shrink while invalid', updatedAt: 1780200000000 },
+  'c:21': { text: 'remember the two-pointer trick', updatedAt: 1780100000000 },
+  'c:3': { text: 'second largest: one pass', updatedAt: 1780300000000 },
+});
+const goodWithNotes = () => buildBackup({ solves: solves(), settings: settings(), notes: NOTES() }, NOW);
+const v1File = () => {
+  const data = good();
+  data.version = 1;
+  delete data.notes;
+  return data;
+};
+
+test('buildBackup: writes version 2 with the notes as a list sorted by key', () => {
+  const data = goodWithNotes();
+  assert.equal(data.version, 2);
+  assert.equal(BACKUP_VERSION, 2);
+  // Plain text order, so "c:21" comes before "c:3" (not number order), and c: before t:.
+  assert.deepEqual(data.notes.map((n) => n.key), ['c:21', 'c:3', 't:T4']);
+  assert.deepEqual(data.notes[0], { key: 'c:21', text: 'remember the two-pointer trick', updatedAt: 1780100000000 });
+  assert.deepEqual(Object.keys(data.notes[0]), ['key', 'text', 'updatedAt']);
+});
+
+test('buildBackup: no notes gives an empty list, and an object or a list of notes both work', () => {
+  assert.deepEqual(good().notes, []);
+  assert.deepEqual(buildBackup({ solves: [], settings: settings(), notes: {} }, NOW).notes, []);
+  const asList = Object.entries(NOTES()).map(([key, n]) => ({ key, ...n }));
+  assert.deepEqual(buildBackup({ solves: [], settings: settings(), notes: asList }, NOW).notes, goodWithNotes().notes);
+});
+
+test('buildBackup: does not change the notes it was given, and the file keeps its other fields as before', () => {
+  const notes = NOTES();
+  const copy = structuredClone(notes);
+  const data = buildBackup({ solves: solves(), settings: settings(), notes }, NOW);
+  assert.deepEqual(notes, copy);
+  assert.deepEqual(Object.keys(data), ['app', 'version', 'exportedAt', 'settings', 'solves', 'notes']);
+  assert.equal('cardLang' in data.settings, false);
+  assert.equal('soundOn' in data.settings, false);
+  assert.equal(buildBackup({ solves: solves(), settings: { ...settings(), cardLang: 'java' }, notes: {} }, NOW).settings.cardLang, undefined);
+});
+
+test('validateBackup: a version 2 file with notes passes; an empty notes list passes', () => {
+  assert.deepEqual(validateBackup(goodWithNotes()), { ok: true, errors: [] });
+  assert.deepEqual(validateBackup(good()), { ok: true, errors: [] });
+});
+
+test('validateBackup: both version 1 and version 2 are accepted', () => {
+  assert.equal(validateBackup(v1File()).ok, true);
+  assert.equal(validateBackup(goodWithNotes()).ok, true);
+  failsWith(withChange((d) => { d.version = 3; }), /reads versions 1 and 2/);
+});
+
+test('validateBackup: a version 2 file with no notes list is an error', () => {
+  failsWith(withChange((d) => { delete d.notes; }), /Notes are missing or are not a list/);
+  for (const bad of [null, {}, 'x', 5]) {
+    failsWith(withChange((d) => { d.notes = bad; }), /Notes are missing or are not a list/);
+  }
+});
+
+test('validateBackup: a version 1 file never has its notes checked (a notes field is ignored)', () => {
+  const withJunk = v1File();
+  withJunk.notes = [{ key: 'nonsense', text: 5 }, null];
+  assert.equal(validateBackup(withJunk).ok, true);
+  const withGood = v1File();
+  withGood.notes = [{ key: 'c:21', text: 'hi', updatedAt: 1 }];
+  assert.equal(validateBackup(withGood).ok, true);
+  const parsed = parseBackup(JSON.stringify(withGood));
+  assert.equal(backupToState(parsed.data).notes, undefined);
+});
+
+test('validateBackup: note keys must be valid', () => {
+  const keyFails = (key) => failsWith(withChange((d) => { d.notes = [{ key, text: 'x', updatedAt: 1 }]; }), /Note 1: key .* is not a note key/);
+  for (const bad of ['c:0', 'c:406', 'c:9999', 'c:021', 'c:+21', 'c:21.0', 'c:-1', 'C:21', 'c:', 'x:21', 't:4', 't:T', 't:T04', 't:Tx', 'T4', '21', '', ' c:21', 'c:21 ', null, undefined, 21, {}, ['c:21']]) {
+    keyFails(bad);
+  }
+  for (const ok of ['c:1', 'c:405', 't:T1', 't:T4', 't:T25', 't:T0']) {
+    assert.equal(validateBackup(withChange((d) => { d.notes = [{ key: ok, text: 'x', updatedAt: 1 }]; })).ok, true, ok);
+  }
+});
+
+test('validateBackup: pattern ids are not checked against the deck, card ids are checked against the sheet', () => {
+  assert.equal(validateBackup(withChange((d) => { d.notes = [{ key: 't:T999', text: 'x', updatedAt: 1 }]; })).ok, true);
+  const card21 = withChange((d) => { d.notes = [{ key: 'c:21', text: 'x', updatedAt: 1 }]; });
+  assert.equal(validateBackup(card21).ok, true);
+  assert.equal(validateBackup(card21, [1, 7, 21]).ok, true);
+  // with a custom list of problem numbers that leaves 21 out, the same key is refused
+  assert.equal(validateBackup(card21, [1, 7]).ok, false);
+  failsWith(withChange((d) => { d.notes = [{ key: 'c:406', text: 'x', updatedAt: 1 }]; }), /is not a note key/);
+});
+
+test('validateBackup: duplicate note keys', () => {
+  failsWith(withChange((d) => { d.notes = [{ key: 'c:21', text: 'a', updatedAt: 1 }, { key: 'c:21', text: 'b', updatedAt: 2 }]; }), /Note 2: key "c:21" appears more than once/);
+});
+
+test('validateBackup: note text must be a string within the limit', () => {
+  for (const bad of [undefined, null, 5, {}, ['x']]) {
+    failsWith(withChange((d) => { d.notes = [{ key: 'c:21', text: bad, updatedAt: 1 }]; }), /Note 1: text must be a string/);
+  }
+  assert.equal(validateBackup(withChange((d) => { d.notes = [{ key: 'c:1', text: 'a'.repeat(MAX_NOTE_CHARS), updatedAt: 1 }]; })).ok, true);
+  assert.equal(validateBackup(withChange((d) => { d.notes = [{ key: 'c:1', text: '', updatedAt: 1 }]; })).ok, true);
+  failsWith(withChange((d) => { d.notes = [{ key: 'c:1', text: 'a'.repeat(MAX_NOTE_CHARS + 1), updatedAt: 1 }]; }), /Note 1: text is 10001 characters long, but a note can have at most 10000/);
+});
+
+test('validateBackup: note updatedAt must be a number', () => {
+  for (const bad of ['123', null, undefined, NaN, Infinity, {}]) {
+    failsWith(withChange((d) => { d.notes = [{ key: 'c:1', text: 'x', updatedAt: bad }]; }), /Note 1: updatedAt .* must be a number/);
+  }
+});
+
+test('validateBackup: notes that are not objects', () => {
+  failsWith(withChange((d) => { d.notes = [null, 5, 'c:21']; }), /Note 1 is not an object/);
+  const { errors } = validateBackup(withChange((d) => { d.notes = [null, 5, 'c:21']; }));
+  assert.equal(errors.length, 3);
+});
+
+test('validateBackup: every note problem is listed, as readable text, together with older problems', () => {
+  const data = good();
+  data.notes = [{ key: 'bad', text: 5, updatedAt: 'x' }, { key: 'c:1', text: 'a', updatedAt: 1 }, { key: 'c:1', text: 'b', updatedAt: 2 }];
+  data.solves[0].problemId = 0;
+  const { ok, errors } = validateBackup(data);
+  assert.equal(ok, false);
+  // problemId, then for note 1: key, text, updatedAt; then note 3: duplicate key
+  assert.equal(errors.length, 5);
+  assert.ok(errors.every((e) => typeof e === 'string' && e.length > 10));
+});
+
+test('backupToState: a version 2 file gives the notes list; a version 1 file gives undefined', () => {
+  const v2 = backupToState(parseBackup(JSON.stringify(goodWithNotes())).data);
+  assert.deepEqual(v2.notes.map((n) => n.key), ['c:21', 'c:3', 't:T4']);
+  assert.deepEqual(Object.keys(v2.notes[0]), ['key', 'text', 'updatedAt']);
+  const v1 = backupToState(parseBackup(JSON.stringify(v1File())).data);
+  assert.equal(v1.notes, undefined);
+  assert.equal('notes' in v1, true);
+  // an empty list in a version 2 file is a real "no notes", not "unknown"
+  assert.deepEqual(backupToState(good()).notes, []);
+});
+
+test('backupToState: blank notes are left out, other note fields are dropped', () => {
+  const data = good();
+  data.notes = [
+    { key: 'c:1', text: '   \n ', updatedAt: 1 },
+    { key: 'c:2', text: '', updatedAt: 2 },
+    { key: 'c:3', text: '  keep my spaces  ', updatedAt: 3, extra: 'x' },
+  ];
+  assert.deepEqual(backupToState(data).notes, [{ key: 'c:3', text: '  keep my spaces  ', updatedAt: 3 }]);
+});
+
+test('backupToState: never puts phone settings (cardLang, soundOn) into the restored settings', () => {
+  const data = goodWithNotes();
+  data.settings.cardLang = 'java';
+  data.settings.soundOn = false;
+  const { settings: restored } = backupToState(data);
+  assert.equal('cardLang' in restored, false);
+  assert.equal('soundOn' in restored, false);
+});
+
+test('round trip with notes: build, to text, parse, validate, restore gives the same notes', () => {
+  const notes = NOTES();
+  notes['c:7'] = { text: 'line one\nline two\n\tindented 😀', updatedAt: 1780400000000 };
+  const text = JSON.stringify(buildBackup({ solves: solves(), settings: settings(), notes }, NOW), null, 2);
+  const parsed = parseBackup(text);
+  assert.equal(parsed.ok, true);
+  const restored = backupToState(parsed.data);
+  assert.deepEqual(Object.fromEntries(restored.notes.map((n) => [n.key, { text: n.text, updatedAt: n.updatedAt }])), notes);
+});
+
+test('an old version 1 file written by the previous app still validates and restores', () => {
+  const old = JSON.stringify({
+    app: 'dsa-streak', version: 1, exportedAt: '2026-05-01T10:00:00.000Z',
+    settings: { goalHistory: [{ from: '0000-01-01', goal: 2 }], theme: 'dark', currentTopic: 'Arrays', lastBackupAt: 1777629600000 },
+    solves: [{ problemId: 3, day: '2026-04-30', at: 1777543200000 }],
+  });
+  const parsed = parseBackup(old);
+  assert.equal(parsed.ok, true);
+  const state = backupToState(parsed.data);
+  assert.equal(state.solves.length, 1);
+  assert.equal(state.notes, undefined);
 });
