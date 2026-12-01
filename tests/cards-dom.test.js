@@ -45,10 +45,22 @@ afterEach(() => {
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 // Mounts the screen on a fresh page and waits for the deck.
-async function mountCards({ loadDeck = async () => STUB_DECK, lang = 'python', wait = true } = {}) {
-  const store = createStore({ settings: { cardLang: lang } });
+async function mountCards({ loadDeck = async () => STUB_DECK, lang = 'python', wait = true, notes = {} } = {}) {
+  const store = createStore({ settings: { cardLang: lang }, notes });
   const calls = [];
+  const saves = [];
   const actions = {
+    // Like the real one: blank text deletes the note, anything else keeps it.
+    async saveNote(key, value) {
+      saves.push([key, value]);
+      if (value.trim() === '') {
+        const { [key]: gone, ...rest } = store.get().notes;
+        store.set({ notes: rest });
+      } else {
+        store.set({ notes: { ...store.get().notes, [key]: { text: value, updatedAt: 1 } } });
+      }
+      return true;
+    },
     setCardLang(value) {
       calls.push(value);
       if (['python', 'java', 'cpp'].includes(value)) store.set({ settings: { ...store.get().settings, cardLang: value } });
@@ -59,7 +71,7 @@ async function mountCards({ loadDeck = async () => STUB_DECK, lang = 'python', w
   dom.body.append(root);
   const unmount = createCardsFeature({ loadDeck }).mount(root, { store, actions, selectors: {} });
   if (wait) await settle();
-  return { root, store, calls, unmount };
+  return { root, store, calls, saves, unmount };
 }
 
 const tilesOf = (root) => byClass(root, 'cards-tile');
@@ -178,11 +190,12 @@ test('search: no match shows a friendly message and Clear search brings everythi
   assert.ok(!hasText(root, 'No cards match'));
 });
 
-test('chips: only topics that have cards, in sheet order, and a chip narrows the grid', async () => {
+test('chips: All, Patterns, then only topics that have cards in sheet order, and a chip narrows the grid', async () => {
   setup();
   const { root } = await mountCards();
-  assert.deepEqual(byClass(root, 'cards-chip').map((c) => c.textContent), ['All', 'Arrays', 'Hashing']);
+  assert.deepEqual(byClass(root, 'cards-chip').map((c) => c.textContent), ['All', 'Patterns', 'Arrays', 'Hashing']);
   assert.equal(chip(root, 'All').getAttribute('aria-pressed'), 'true');
+  assert.equal(chip(root, 'Patterns').getAttribute('aria-pressed'), 'false');
   chip(root, 'Hashing').click();
   assert.deepEqual(tileNames(root), ['Basic Hashing']);
   assert.equal(chip(root, 'Hashing').getAttribute('aria-pressed'), 'true');
@@ -202,34 +215,46 @@ test('chips and search work together; clearing resets both', async () => {
   assert.equal(chip(root, 'All').getAttribute('aria-pressed'), 'true');
 });
 
-test('patterns: the switch shows pattern tiles with problem counts, chips for their topics and search', async () => {
+test('patterns: the Patterns chip shows pattern tiles with problem counts, and search works on them', async () => {
   setup();
   const { root } = await mountCards();
-  seg(root, 'patterns').click();
+  chip(root, 'Patterns').click();
   assert.deepEqual(tileNames(root), ['Hash map lookup', 'Frequency table']);
   assert.equal(byClass(tileFor(root, 'T1'), 'cards-tile__sub')[0].textContent, '2 problems');
   assert.equal(byClass(tileFor(root, 'T2'), 'cards-tile__sub')[0].textContent, '1 problem');
   assert.equal(byClass(tileFor(root, 'T1'), 'cards-tile__id')[0].textContent, 'T1');
-  assert.deepEqual(byClass(root, 'cards-chip').map((c) => c.textContent), ['All', 'Arrays', 'Hashing']);
+  assert.equal(chip(root, 'Patterns').getAttribute('aria-pressed'), 'true');
+  assert.equal(chip(root, 'All').getAttribute('aria-pressed'), 'false');
+  assert.equal(chip(root, 'Hashing').getAttribute('aria-pressed'), 'false');
   type(searchBox(root), 'frequency');
   assert.deepEqual(tileNames(root), ['Frequency table']);
   type(searchBox(root), 't1');
   assert.deepEqual(tileNames(root), ['Hash map lookup']);
   type(searchBox(root), 'zebra');
   assert.ok(hasText(root, 'No patterns match'));
-  seg(root, 'cards').click();
+  chip(root, 'All').click();
   type(searchBox(root), '');
   assert.equal(tilesOf(root).length, 3);
 });
 
-test('chips: a topic chosen on one switch does not hide everything on the other', async () => {
+test('chips: Patterns shows every pattern whatever topic was chosen, and a topic chip goes back to cards', async () => {
   setup();
   const deck = { cards: STUB_DECK.cards, templates: [STUB_DECK.templates[0]] };   // patterns only in Arrays
   const { root } = await mountCards({ loadDeck: async () => deck });
   chip(root, 'Hashing').click();
-  seg(root, 'patterns').click();
-  assert.deepEqual(byClass(root, 'cards-chip').map((c) => c.textContent), ['All', 'Arrays']);
-  assert.deepEqual(tileNames(root), ['Hash map lookup'], 'a topic with no patterns is ignored');
+  chip(root, 'Patterns').click();
+  assert.deepEqual(tileNames(root), ['Hash map lookup'], 'a topic with no patterns is not applied to patterns');
+  assert.equal(chip(root, 'Hashing').getAttribute('aria-pressed'), 'false');
+  chip(root, 'Hashing').click();
+  assert.deepEqual(tileNames(root), ['Basic Hashing']);
+  assert.equal(chip(root, 'Patterns').getAttribute('aria-pressed'), 'false');
+});
+
+test('top of the screen: no separate Cards / Patterns switch any more, only the language switch', async () => {
+  setup();
+  const { root } = await mountCards();
+  assert.deepEqual(byClass(root, 'seg').map((s) => s.dataset.value).sort(), ['cpp', 'java', 'python']);
+  assert.equal(byClass(root, 'segmented').length, 1);
 });
 
 test('empty deck: says so instead of showing a blank screen', async () => {
@@ -511,7 +536,7 @@ test('card sheet: closing it forgets it, and a new tap opens fresh', async () =>
 test('pattern sheet: "use when" is pinned, the body has the template, variants, Remember, language trap and problems', async () => {
   setup();
   const { root } = await mountCards({ lang: 'cpp' });
-  seg(root, 'patterns').click();
+  chip(root, 'Patterns').click();
   tileFor(root, 'T1').click();
   const sheet = sheetEl();
   const pinned = byClass(sheet, 'sheet__pinned')[0];
@@ -537,7 +562,7 @@ test('pattern sheet: "use when" is pinned, the body has the template, variants, 
 test('pattern sheet: a bare pattern shows no variants, no Remember and no language trap', async () => {
   setup();
   const { root } = await mountCards();
-  seg(root, 'patterns').click();
+  chip(root, 'Patterns').click();
   tileFor(root, 'T2').click();
   const body = byClass(sheetEl(), 'sheet__body')[0];
   assert.ok(hasText(body, 'count = {}'));
@@ -549,7 +574,7 @@ test('pattern sheet: a bare pattern shows no variants, no Remember and no langua
 test('pattern sheet: problems with a card are buttons that open it; others are plain #id text', async () => {
   setup();
   const { root } = await mountCards();
-  seg(root, 'patterns').click();
+  chip(root, 'Patterns').click();
   tileFor(root, 'T1').click();
   const buttons = byClass(sheetEl(), 'cards-member');
   assert.equal(buttons.length, 1);
@@ -678,4 +703,144 @@ test('styles: five tabs fit, and the rule that makes the bar five columns beats 
   const main = readFileSync(new URL('../src/styles/main.css', import.meta.url), 'utf8');
   assert.equal(main.split('\n')[0], "@import './cards.css';", 'the import must be the very first line');
   assert.ok(main.indexOf("@import './cards.css';") < main.indexOf('@font-face'));
+});
+
+// ---------- notes ----------
+
+const noteBox = () => byClass(sheetEl(), 'cards-note')[0];
+const noteInput = () => byClass(sheetEl(), 'cards-note__input')[0];
+const writeNote = (value) => { noteInput().value = value; noteInput().fire('input'); };
+const hasPencil = (root, id) => byClass(tileFor(root, id), 'cards-tile__note').length === 1;
+
+test('notes: a card sheet has a note bar, collapsed, above the layers; a pattern sheet has one too', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 21).click();
+  assert.ok(noteBox());
+  assert.ok(hasText(noteBox(), 'Add a note'));
+  assert.equal(noteInput(), undefined, 'collapsed until tapped');
+  const body = byClass(sheetEl(), 'sheet__body')[0];
+  assert.ok(body.findAll((e) => e === noteBox()).length === 1, 'the note is in the scrolling body');
+  chip(root, 'Patterns').click();
+  tileFor(root, 'T1').click();
+  assert.ok(hasText(noteBox(), 'Add a note'));
+});
+
+test('notes: what you type is saved under the card key after a pause, and the tile gets a pencil', async () => {
+  setup();
+  const { root, saves } = await mountCards();
+  assert.equal(hasPencil(root, 21), false);
+  tileFor(root, 21).click();
+  byClass(noteBox(), 'cards-note__add')[0].click();
+  writeNote('Hash the complement');
+  mock.timers.tick(2000);
+  await settle();
+  assert.deepEqual(saves, [['c:21', 'Hash the complement']]);
+  dom.flushFrames();
+  assert.equal(hasPencil(root, 21), true);
+  assert.equal(hasPencil(root, 26), false);
+});
+
+test('notes: a pattern note is saved under the pattern key', async () => {
+  setup();
+  const { root, saves } = await mountCards();
+  chip(root, 'Patterns').click();
+  tileFor(root, 'T1').click();
+  byClass(noteBox(), 'cards-note__add')[0].click();
+  writeNote('seen first, then add');
+  byClass(noteBox(), 'cards-note__done')[0].click();
+  await settle();
+  assert.deepEqual(saves, [['t:T1', 'seen first, then add']]);
+  dom.flushFrames();
+  assert.equal(hasPencil(root, 'T1'), true);
+});
+
+test('notes: an existing note shows on its tile at the start and in its sheet', async () => {
+  setup();
+  const { root } = await mountCards({ notes: { 'c:21': { text: 'mine', updatedAt: 5 } } });
+  assert.equal(hasPencil(root, 21), true);
+  assert.equal(hasPencil(root, 26), false);
+  tileFor(root, 21).click();
+  assert.ok(hasText(noteBox(), 'mine'));
+  assert.equal(byClass(noteBox(), 'cards-note__view').length, 1);
+});
+
+test('notes: revealing layers keeps the same note box and the text being typed', async () => {
+  setup();
+  const { root } = await mountCards();
+  tileFor(root, 21).click();
+  byClass(noteBox(), 'cards-note__add')[0].click();
+  writeNote('half a thought');
+  const before = noteBox();
+  mainButton().click();
+  mainButton().click();
+  assert.equal(noteBox(), before, 'the very same element');
+  assert.equal(noteInput().value, 'half a thought');
+  assert.ok(layerKeys().length > 0);
+});
+
+test('notes: moving to the next card saves the waiting note and opens that card with its own box', async () => {
+  setup();
+  const { root, saves } = await mountCards({ notes: { 'c:26': { text: 'next one', updatedAt: 1 } } });
+  tileFor(root, 21).click();
+  byClass(noteBox(), 'cards-note__add')[0].click();
+  writeNote('left behind');
+  stepButton('Next card').click();
+  await settle();
+  assert.deepEqual(saves, [['c:21', 'left behind']]);
+  assert.ok(hasText(sheetEl(), 'Next Permutation'));
+  assert.ok(hasText(noteBox(), 'next one'));
+  assert.ok(!hasText(noteBox(), 'left behind'));
+});
+
+test('notes: closing the sheet saves the waiting note', async () => {
+  setup();
+  const { root, saves } = await mountCards();
+  tileFor(root, 21).click();
+  byClass(noteBox(), 'cards-note__add')[0].click();
+  writeNote('typed just before closing');
+  byClass(dom.body, 'sheet__close')[0].click();
+  await settle();
+  assert.deepEqual(saves, [['c:21', 'typed just before closing']]);
+});
+
+test('notes: leaving the tab saves the waiting note', async () => {
+  setup();
+  const { root, saves, unmount } = await mountCards();
+  tileFor(root, 21).click();
+  byClass(noteBox(), 'cards-note__add')[0].click();
+  writeNote('typed, then switched tab');
+  unmount();
+  await settle();
+  assert.deepEqual(saves, [['c:21', 'typed, then switched tab']]);
+});
+
+test('notes: clearing a note takes the pencil off the tile', async () => {
+  setup();
+  const { root, saves } = await mountCards({ notes: { 'c:21': { text: 'mine', updatedAt: 5 } } });
+  assert.equal(hasPencil(root, 21), true);
+  tileFor(root, 21).click();
+  byClass(noteBox(), 'cards-note__view')[0].click();
+  writeNote('');
+  byClass(noteBox(), 'cards-note__done')[0].click();
+  await settle();
+  assert.deepEqual(saves, [['c:21', '']]);
+  dom.flushFrames();
+  assert.equal(hasPencil(root, 21), false);
+});
+
+test('notes: a note changed from outside (for example a restored backup) shows a pencil on the grid', async () => {
+  setup();
+  const { root, store } = await mountCards();
+  store.set({ notes: { 'c:40': { text: 'x', updatedAt: 1 }, 'c:21': { text: 'y', updatedAt: 1 } } });
+  dom.flushFrames();
+  assert.equal(hasPencil(root, 21), true);
+});
+
+test('notes: the screen never reads the check remark and a note is never put in as HTML', async () => {
+  setup();
+  const { root } = await mountCards({ notes: { 'c:21': { text: '<script>alert(1)</script>', updatedAt: 1 } } });
+  tileFor(root, 21).click();
+  assert.equal(sheetEl().findAll((e) => e.tagName === 'script').length, 0);
+  assert.ok(hasText(noteBox(), '<script>alert(1)</script>'));
 });

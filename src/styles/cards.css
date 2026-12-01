@@ -135,3 +135,37 @@
 .cards-footer .cards-step { padding: 0; font-size: var(--fs-heading); }
 .cards-footer .btn[disabled] { opacity: 0.4; }
 .cards-main { font-size: var(--fs-small); line-height: var(--lh-small); }
+
+/* ---------- notes: the pencil on a tile, and the note box inside the sheets ---------- */
+.cards-tile__note { flex: none; margin-left: auto; display: inline-grid; place-items: center; color: var(--accent-ink); }
+.cards-note { display: grid; gap: var(--space-sm); margin-bottom: var(--space-md); }
+.cards-note__add {
+  display: flex; align-items: center; justify-content: center; gap: var(--space-sm); width: 100%; min-height: 44px; box-sizing: border-box;
+  padding: 0 var(--space-md); cursor: pointer; background: transparent; color: var(--muted); font: inherit;
+  font-size: var(--fs-small); font-weight: var(--fw-heavy); border: var(--border-w) dashed var(--border); border-radius: var(--radius-lg);
+}
+.cards-note__add:active { background: var(--card); }
+.cards-note__add:focus-visible, .cards-note__view:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.cards-note__view {
+  display: grid; gap: var(--space-xs); width: 100%; box-sizing: border-box; padding: var(--space-md) var(--space-lg); cursor: pointer;
+  text-align: left; font: inherit; color: var(--text); background: var(--card);
+  border: var(--border-w) solid var(--border); border-left: 6px solid var(--accent); border-radius: var(--radius-lg); box-shadow: var(--elev-card);
+}
+.cards-note__label { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-heavy); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.cards-note__text {
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: var(--lh-body);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
+}
+.cards-note__head { display: flex; align-items: center; }
+.cards-note__input {
+  width: 100%; min-height: 112px; box-sizing: border-box; padding: var(--space-md); resize: vertical;
+  background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-body); line-height: var(--lh-body);
+  border: var(--border-w) solid var(--border); border-radius: var(--radius-lg);
+}
+.cards-note__input::placeholder { color: var(--muted); font-weight: var(--fw-regular); }
+.cards-note__input:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-color: var(--accent); }
+.cards-note__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); }
+.cards-note__meta { min-width: 0; display: flex; align-items: center; gap: var(--space-md); font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-bold); color: var(--muted); }
+.cards-note__status.is-good { color: var(--accent-ink); }
+.cards-note__status.is-bad { color: var(--danger-edge); }
+.cards-note__done { min-height: 40px; padding: 0 var(--space-lg); }

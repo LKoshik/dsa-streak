@@ -1,13 +1,17 @@
-// Cards screen: the revision cards, read-only.
-// A search box, a Cards / Patterns switch, topic chips and a Python / Java / C++ switch on top;
-// tiles grouped by topic under them. Tapping a tile opens a bottom sheet:
+// Cards screen: the revision cards, with a note for each card and each pattern.
+// A Python / Java / C++ switch and a search box on top, then one row of chips (All, Patterns, then the topics);
+// tiles grouped by topic under them. A small pencil on a tile means you wrote a note there. Tapping a tile opens a bottom sheet:
 //   card sheet    = the question stays pinned, the answer builds up one layer at a time (clue, idea, trap, walk-through)
 //   pattern sheet = the template, its variants, the Remember text, the language trap and the problems that use it
+//   both sheets have a note box near the top (note-editor.js); notes live in the app state (state.notes) and the backup.
 // The deck is a big file, so it is loaded with a dynamic import only when this tab opens.
 // createCardsFeature({ loadDeck }) lets tests hand in a small deck instead of the real one.
 // Card and note text is only ever put on the page as text (h() text nodes), never as HTML.
 import { h } from '../../ui/dom.js';
 import { openSheet } from '../../ui/sheet.js';
+import { icon } from '../../ui/icons.js';
+import { noteKey } from '../../core/notes.js';
+import { createNoteEditor } from './note-editor.js';
 import { showToast } from '../../ui/toast.js';
 import {
   LANGS, normalizeLang, langLabel, hueForTopic, topicsOf, groupByTopic, filterItems, hasFilter, problemsWord,
@@ -53,6 +57,9 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
     let sheet = null;
     let view = null;          // what the open sheet shows: { kind: 'card', id, revealed, hue } or { kind: 'pattern', id, hue }
     let lastLang = readLang();
+    let lastNotes = store.get().notes;
+    let noteEditor = null;    // the note box of the open sheet
+    let tileEls = new Map();  // note key -> { el, marker } for every tile on the grid, so a pencil can appear without redrawing
     let frame = null;
 
     function readLang() {
@@ -108,13 +115,13 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
       }
     }
 
-    // Cards / Patterns switch and the topic chips. Only topics that have something in the current list.
+    // One row of chips: All (every card), Patterns, then a chip for each topic that has cards.
     function items() {
       return deck ? (tab === 'cards' ? deck.cards : deck.templates) : [];
     }
 
     function activeTopic() {
-      return topic !== null && topicsOf(items()).includes(topic) ? topic : null;
+      return tab === 'cards' && topic !== null && topicsOf(items()).includes(topic) ? topic : null;
     }
 
     function renderControls() {
@@ -123,26 +130,25 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
         return;
       }
       const chosen = activeTopic();
-      const chips = [{ value: null, label: 'All' }, ...topicsOf(items()).map((name) => ({ value: name, label: name }))];
+      const chips = [
+        { label: 'All', topic: '', view: 'cards', active: tab === 'cards' && chosen === null, go: () => pickChip('cards', null) },
+        { label: 'Patterns', topic: '', view: 'patterns', active: tab === 'patterns', go: () => pickChip('patterns', null) },
+        ...topicsOf(deck.cards).map((name) => ({
+          label: name, topic: name, view: 'cards', active: tab === 'cards' && chosen === name, go: () => pickChip('cards', name),
+        })),
+      ];
       controlsHost.replaceChildren(
-        segmented('Show', [{ value: 'cards', label: 'Cards' }, { value: 'patterns', label: 'Patterns' }], tab, pickTab),
-        h('div', { class: 'cards-chips', role: 'group', 'aria-label': 'Topics' },
+        h('div', { class: 'cards-chips', role: 'group', 'aria-label': 'Show' },
           chips.map((chip) => h('button', {
-            type: 'button', class: `cards-chip${chip.value === chosen ? ' is-active' : ''}`,
-            'aria-pressed': String(chip.value === chosen), dataset: { topic: chip.value === null ? '' : chip.value },
-            onclick: () => pickTopic(chip.value),
+            type: 'button', class: `cards-chip${chip.active ? ' is-active' : ''}${chip.view === 'patterns' ? ' cards-chip--patterns' : ''}`,
+            'aria-pressed': String(chip.active), dataset: { topic: chip.topic, view: chip.view },
+            onclick: chip.go,
           }, chip.label))));
     }
 
-    function pickTab(value) {
-      if (value === tab) return;
-      tab = value;
-      renderControls();
-      renderGrid();
-    }
-
-    function pickTopic(value) {
-      topic = value;
+    function pickChip(nextTab, nextTopic) {
+      tab = nextTab;
+      topic = nextTopic;
       renderControls();
       renderGrid();
     }
@@ -164,16 +170,67 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
         button || null);
     }
 
+    // ----- notes: the pencil on a tile, and the note box of the open sheet -----
+
+    function noteKeyFor(kind, id) {
+      return noteKey(kind === 'cards' || kind === 'card' ? 'c' : 't', id);
+    }
+
+    function storedNote(key) {
+      const notes = store.get().notes;
+      return notes && notes[key] ? notes[key] : null;
+    }
+
+    function noteMarker() {
+      return h('span', { class: 'cards-tile__note', role: 'img', 'aria-label': 'Has a note' }, icon('pencil', 16));
+    }
+
+    // Puts a pencil on the tiles whose note now exists and takes it off the ones whose note is gone.
+    function syncNoteMarkers() {
+      for (const [key, entry] of tileEls) {
+        const should = storedNote(key) !== null;
+        if (should && !entry.marker) {
+          entry.marker = noteMarker();
+          entry.el.append(entry.marker);
+        } else if (!should && entry.marker) {
+          entry.marker.remove();
+          entry.marker = null;
+        }
+      }
+    }
+
+    // The note box for this card or pattern. The same box is kept while the sheet redraws, so typing is never lost.
+    function ensureNote(kind, id) {
+      const key = noteKeyFor(kind, id);
+      if (noteEditor && noteEditor.key === key) return noteEditor;
+      dropNote();
+      const stored = storedNote(key);
+      noteEditor = createNoteEditor({ key, text: stored ? stored.text : '', save: (k, t) => actions.saveNote(k, t) });
+      return noteEditor;
+    }
+
+    function dropNote() {
+      if (!noteEditor) return;
+      const old = noteEditor;
+      noteEditor = null;
+      old.destroy();
+    }
+
     function tile(item, kind) {
       const isCard = kind === 'cards';
-      return h('button', {
+      const key = noteKeyFor(kind, item.id);
+      const marker = storedNote(key) ? noteMarker() : null;
+      const el = h('button', {
         type: 'button', class: 'cards-tile', dataset: { id: String(item.id), kind },
         onclick: () => (isCard ? openCard(item.id) : openPattern(item.id)),
       },
       text('span', 'cards-tile__id', isCard ? `#${item.id}` : item.id),
       h('span', { class: 'cards-tile__text' },
         text('span', 'cards-tile__name', item.name),
-        text('span', 'cards-tile__sub', isCard ? item.subsection : problemsWord(item.members.length))));
+        text('span', 'cards-tile__sub', isCard ? item.subsection : problemsWord(item.members.length))),
+      marker);
+      tileEls.set(key, { el, marker });
+      return el;
     }
 
     function shownItems() {
@@ -205,6 +262,7 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
         }
         return;
       }
+      tileEls = new Map();
       gridHost.replaceChildren(h('div', { class: 'cards-groups' },
         groupByTopic(list).map((group) => h('section', { class: `cards-group cards-group--${group.hue}`, dataset: { topic: group.topic } },
           h('div', { class: 'cards-group__head' },
@@ -273,7 +331,7 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
       const created = openSheet({
         ...parts, hue: nextView.hue,
         // Opening a new sheet closes the old one, which calls its onClose: only forget what is really gone.
-        onClose: () => { if (sheet === created) { sheet = null; view = null; } },
+        onClose: () => { if (sheet === created) { sheet = null; view = null; dropNote(); } },
       });
       sheet = created;
       view = nextView;
@@ -353,8 +411,10 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
           : null,
       ];
 
+      const note = ensureNote('card', card.id);
       const body = [
         text('p', 'cards-aloud', 'Say your idea out loud before you reveal anything'),
+        note.el,
         h('div', { class: 'cards-layers' },
           layers.slice(0, done).map((layer, i) => layerElement(layer, justRevealed && i === done - 1))),
       ];
@@ -440,7 +500,7 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
         label: `PATTERN ${template.id} · ${template.topic}`, title: template.name, subtitle: problemsWord(template.members.length),
         progress: null,
         pinned: [text('span', 'cards-pinned__label', 'Use when'), text('p', 'cards-prose', template.useWhen)],
-        body: h('div', { class: 'cards-layers' }, sections),
+        body: [ensureNote('pattern', template.id).el, h('div', { class: 'cards-layers' }, sections)],
         footer: null,
       };
     }
@@ -472,6 +532,11 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
       frame = requestAnimationFrame(() => {
         frame = null;
         if (!alive) return;
+        const notes = store.get().notes;
+        if (notes !== lastNotes) {
+          lastNotes = notes;
+          syncNoteMarkers();
+        }
         const lang = readLang();
         if (lang === lastLang) return;
         lastLang = lang;
@@ -488,6 +553,7 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
       alive = false;
       unsubscribe();
       if (sheet && sheet.isOpen()) sheet.close();
+      dropNote();
     };
   }
 
