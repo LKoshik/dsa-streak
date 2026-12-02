@@ -16,6 +16,7 @@ import { computeRewards } from '../home/rewards.js';
 import { soundForSolve } from '../../core/sound-events.js';
 import { unlockAudio, playSound } from '../../ui/sound.js';
 import { buildPathModel, bannerText, centeredScrollTop, continueTargetFor } from './model.js';
+import { canOpenCard, openCardFor } from '../cards/open-card.js';
 
 const STATE_WORD = { done: 'done', current: 'current', progress: 'in progress', upcoming: 'not started' };
 
@@ -156,7 +157,15 @@ function mount(root, ctx) {
       'aria-label': `Continue here from #${problem.id}`,
       onclick: () => onContinueProblem(problem),
     }, 'Continue here');
-    return h('div', { class: 'prow-item' }, rowButton, goButton);
+    // "Open card" shows only for a problem that has a revision card. It just opens the Cards tab on that card.
+    const cardButton = canOpenCard(problem.id) ? h('button', {
+      type: 'button',
+      class: 'prow__card',
+      'aria-label': `Open card for #${problem.id}`,
+      onclick: () => openCardFor(problem.id),
+    }, 'Open card') : null;
+    const side = cardButton || goButton ? h('div', { class: `prow__side${cardButton ? ' prow__side--card' : ''}` }, cardButton, goButton) : null;
+    return h('div', { class: 'prow-item' }, rowButton, side);
   }
 
   function footerFor(node) {

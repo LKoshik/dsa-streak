@@ -42,6 +42,11 @@
   border: var(--border-w) solid var(--border); border-radius: var(--radius-pill); box-shadow: var(--elev-card);
 }
 .cards-chip:active { transform: translateY(var(--lip-xs)); box-shadow: var(--elev-card-down); }
+.cards-chip[disabled] { opacity: 0.45; cursor: default; }
+.cards-chip[disabled]:active { transform: none; box-shadow: var(--elev-card); }
+/* "Solved only": first in the row, a switch with a check. A thin line separates it from the chips that choose WHAT to show. */
+.cards-chip--solved { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.cards-chips__divider { flex: none; align-self: center; width: var(--border-w); height: 24px; margin-inline: var(--space-xs); background: var(--border); border-radius: var(--radius-pill); }
 .cards-chip:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 .cards-chip.is-active { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); box-shadow: 0 var(--lip-xs) 0 var(--accent-edge); }
 
@@ -74,6 +79,12 @@
   font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-heavy);
 }
 .cards-tile__text { min-width: 0; display: grid; gap: 2px; }
+/* Solved: a green check on the right. The pencil (when there is a note) sits right after it. */
+.cards-tile__solved {
+  flex: none; margin-left: auto; width: 24px; height: 24px; display: inline-grid; place-items: center; box-sizing: border-box;
+  background: var(--success); color: var(--on-accent); border-radius: var(--radius-pill);
+}
+.cards-tile__solved + .cards-tile__note { margin-left: 0; }
 .cards-tile__name { font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-heavy); overflow-wrap: anywhere; }
 .cards-tile__sub { font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-bold); color: var(--muted); overflow-wrap: anywhere; }
 
@@ -169,3 +180,30 @@
 .cards-note__status.is-good { color: var(--accent-ink); }
 .cards-note__status.is-bad { color: var(--danger-edge); }
 .cards-note__done { min-height: 40px; padding: 0 var(--space-lg); }
+
+/* ---------- "Open card" on other screens ---------- */
+/* Path sheet: the side column holds Open card (when the problem has a card) above Continue here. */
+.prow__side { flex: none; display: flex; flex-direction: column; gap: var(--space-xs); width: 76px; }
+.prow__side--card { width: 88px; }
+/* Open card looks like its neighbour Continue here (main.css .prow__go), with its own class so the two stay apart. */
+.prow__card {
+  flex: none; width: 76px; padding: var(--space-xs) var(--space-sm); cursor: pointer; text-align: center;
+  background: var(--card); color: var(--accent-ink); border: var(--border-w) solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: var(--elev-card); font: inherit;
+  font-size: var(--fs-micro); line-height: var(--lh-micro); font-weight: var(--fw-heavy); letter-spacing: 0.06em; text-transform: uppercase;
+}
+.prow__card:active { transform: translateY(var(--lip-sm)); box-shadow: var(--elev-card-down); }
+.prow__card:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.prow__side .prow__go, .prow__side .prow__card { width: 100%; flex: 1; min-height: 0; padding-inline: var(--space-xs); display: grid; place-items: center; }
+/* With two buttons stacked, each is tall enough for two short lines of text (Continue here wraps). */
+.prow__side--card .prow__go, .prow__side--card .prow__card { min-height: 36px; padding-block: 2px; line-height: 1.15; }
+
+/* Home: a small link at the end of the progress row. Its tap area is taller than it looks (padding and a matching negative
+   margin), so the row, and with it the whole Next up card, keeps exactly the height it had before. */
+.next2__card {
+  flex: none; margin: -10px -6px -10px 0; padding: 10px 6px; border: 0; background: none; cursor: pointer; white-space: nowrap;
+  color: var(--accent-ink); font: inherit; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-heavy);
+  letter-spacing: 0.06em; text-transform: uppercase;
+}
+.next2__card:active { opacity: 0.7; }
+.next2__card:focus-visible { outline: var(--focus-ring); border-radius: var(--radius-md); }

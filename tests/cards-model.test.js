@@ -6,7 +6,7 @@ import { topicHue } from '../src/features/path/model.js';
 import {
   LANGS, normalizeLang, langLabel, hueForTopic, topicsOf, groupByTopic, searchTokens, matchesQuery,
   filterItems, hasFilter, problemsWord, languageTrap, buildCardLayers, trimBlankEnds, revealButtonText,
-  revealProgress, navigationList, neighbours, splitComment, memberItems, parseDeepLink,
+  revealProgress, navigationList, neighbours, splitComment, memberItems, parseDeepLink, solvedIdSet, cardHref,
 } from '../src/features/cards/model.js';
 import { STUB_DECK, CHECK_REMARK } from './helpers/cards-stub.js';
 
@@ -225,4 +225,32 @@ test('deep link: card numbers and pattern ids, nothing else', () => {
   for (const bad of ['#/cards', '#/cards/', '#/path/21', '#/cards/abc', '#/cards/T', '#/cards/21/extra', '', undefined, null]) {
     assert.equal(parseDeepLink(bad), null, String(bad));
   }
+});
+
+// ---------- phase E: solved filter and links ----------
+
+test('filterItems: a solvedIds set keeps only solved cards, and combines with topic and search', () => {
+  const solved = new Set([21, 33]);
+  assert.deepEqual(filterItems(STUB_DECK.cards, { solvedIds: solved }).map((c) => c.id), [21, 33]);
+  assert.deepEqual(filterItems(STUB_DECK.cards, { solvedIds: solved, topic: 'Arrays' }).map((c) => c.id), [21]);
+  assert.deepEqual(filterItems(STUB_DECK.cards, { solvedIds: solved, query: 'permutation' }), []);
+  assert.deepEqual(filterItems(STUB_DECK.cards, { solvedIds: new Set() }), []);
+  assert.deepEqual(filterItems(STUB_DECK.cards, { solvedIds: null }).map((c) => c.id), [21, 26, 33]); // null = no filter
+});
+
+test('hasFilter: Solved only is not a search or topic filter (it has its own button)', () => {
+  assert.equal(hasFilter({ query: '', topic: null, solvedIds: new Set([1]) }), false);
+  assert.equal(hasFilter({ topic: 'Arrays' }), true);
+});
+
+test('solvedIdSet: problem numbers from state.solves; a missing list is empty', () => {
+  assert.deepEqual([...solvedIdSet([{ problemId: 3, day: 'x' }, { problemId: 21 }])].sort((a, b) => a - b), [3, 21]);
+  assert.equal(solvedIdSet(undefined).size, 0);
+  assert.equal(solvedIdSet(null).size, 0);
+});
+
+test('cardHref and parseDeepLink agree: what Open card writes is what the Cards screen reads', () => {
+  assert.equal(cardHref(21), '#/cards/21');
+  assert.deepEqual(parseDeepLink(cardHref(21)), { kind: 'card', id: 21 });
+  assert.deepEqual(parseDeepLink('#/cards/T4'), { kind: 'pattern', id: 'T4' });
 });

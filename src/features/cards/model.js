@@ -64,12 +64,22 @@ export function matchesQuery(item, query) {
 }
 
 // Works for cards and for patterns. topic = null means "all topics".
-export function filterItems(items, { query = '', topic = null } = {}) {
-  return items.filter((item) => (topic === null || item.topic === topic) && matchesQuery(item, query));
+// solvedIds = a Set of solved problem numbers keeps only the items whose id is in it ("Solved only", cards).
+// null (the default) means no such filter.
+export function filterItems(items, { query = '', topic = null, solvedIds = null } = {}) {
+  return items.filter((item) => (topic === null || item.topic === topic)
+    && (solvedIds === null || solvedIds.has(item.id))
+    && matchesQuery(item, query));
 }
 
+// True when the search or the topic chip narrows the list. "Solved only" is not counted here: it has its own button.
 export function hasFilter({ query = '', topic = null } = {}) {
   return topic !== null || searchTokens(query).length > 0;
+}
+
+// The problem numbers that are solved, from state.solves ([{ problemId, ... }]). A missing list is an empty set.
+export function solvedIdSet(solves) {
+  return new Set((Array.isArray(solves) ? solves : []).map((solve) => solve.problemId));
 }
 
 // '1 problem' / '5 problems'
@@ -192,6 +202,11 @@ export function memberItems(template, cardsById) {
 }
 
 // ---------- deep link ----------
+
+// The address that opens a card: cardHref(21) -> '#/cards/21'. Path and Home use it for their "Open card" buttons.
+export function cardHref(id) {
+  return `#/cards/${id}`;
+}
 
 // '#/cards/21' -> { kind: 'card', id: 21 };  '#/cards/T4' -> { kind: 'pattern', id: 'T4' };  anything else -> null.
 export function parseDeepLink(hash) {

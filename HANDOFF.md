@@ -224,3 +224,28 @@ Notes
 - Only runs on a fresh open of the app (page load), not when you come back to it from another app.
 - The phone's OWN launch screen (Android) comes before this one: it shows `icon-512.png` on the manifest `background_color`. If the icon's tile colour differs from that background, a tile edge shows there (that is outside this code).
 - Tests: `tests/splash.test.js` (timing, tap skip, reduce motion, fade then remove, CSS exists, fade time matches), `tests/manifest.test.js` (loading screen markup, layer sits after `#app`, no old flame markup).
+
+
+## Revision cards: phase E (Open card, solved checks, Solved only) and phase F (polish, docs)
+Branch `feature/revision-cards`. Phases A-D (card data pipeline, notes storage + backup v2 + card language, the Cards tab, the pattern sheet, note boxes) were already in.
+
+**Phase E**
+- **Open card buttons.** `src/features/cards/open-card.js` has `canOpenCard(problemId)` (uses `hasCard` from `src/cards/cards.index.js`) and `openCardFor(problemId)` (sets `location.hash` to `cardHref(id)` = `#/cards/<id>`; does nothing when there is no card). It writes nothing. The Cards screen reads the link on mount, opens the card, then replaces the address with `#/cards`.
+  - Path: every row in a section sheet gets an **Open card** button (class `prow__card`, beside the row, never inside the checkbox button) when the problem has a card. The side column `prow__side` stacks it over Continue here. `prow__go` still means Continue here only (a test counts it).
+  - Home: the Next up card and the gold just-solved card show a small **Open card** link at the END OF THE PROGRESS ROW (`next2__card`), in both states. It is there on purpose: the card is exactly as tall as before (checked against the old build at 390x800, 390x700, 360x740, 360x640, 412x915; identical top and bottom in both states). The tap area is bigger than it looks (padding + matching negative margin).
+- **Solved checks.** A card tile whose problem is in `state.solves` gets a green check (`cards-tile__solved`, `role="img"`, label "Solved") and the class `is-solved`. The check sits before the pencil. Patterns have no check. The screen follows the store, so a changed `solves` list redraws the grid.
+- **Solved only.** A chip, first in the chip row (`cards-chip--solved`, `aria-pressed`), with a thin divider after it. It keeps only solved cards and combines with the topic chips and the search. On the Patterns view it is dimmed and disabled. The choice lives in the feature (`createCardsFeature` closure), so it survives tab hops but starts OFF at app start; nothing is stored and it is not in the backup. Empty states: "No solved cards yet." (nothing solved) and "No solved cards match." (search or topic excludes them); both offer **Show all cards**, which turns it off and clears search and topic. `filterItems` got a `solvedIds` option (a Set; null = no filter); `solvedIdSet(solves)` and `cardHref(id)` are new in `features/cards/model.js`.
+- **Cards never touch streak, XP or freezes.** The guard test in `tests/cards-dom.test.js` ("house rules") used to forbid even the word `solves` in the Cards screen. It now says what the rule is for: the screen may READ solves (checks, Solved only), the words streak / xp / freezes stay forbidden, the only `actions.*` calls allowed are `saveNote` and `setCardLang`, the screen never calls `store.set`, and `open-card.js` mentions no actions, store or solves. Path and Home tests compare the whole `selectHome` result before and after tapping Open card.
+- Tests: 646 -> 670 (new: model helpers, solved checks, Solved only incl. persistence and empty states, Open card on Path and Home, no-card cases, no-writes checks). The old chip-list test now expects "Solved only" first.
+
+**Phase F**
+- README: new "Revision cards" section (Cards tab, Open card, Solved only, `npm run cards`, `tools/source/cards/`, do not edit the generated files), backup note (notes are in the file, card language is not), folder map.
+- Offline (real browser, service worker on, network off): the precache has 15 files including the lazy `chunks/cards.data-*.js`; after going offline, Home reloads, the Cards tab shows 280 tiles, and a card and a pattern sheet open.
+- Looks: light and dark mode checked on Home (both card states), Cards (checks, Solved only on, empty state) and the Path sheet at 390x800. No console errors.
+- Known, not changed: at 360 px wide the just-solved card wraps its reward chips to two rows and Home scrolls a little (16 px at 360x740). The OLD build does exactly the same (measured), so it is not from this work.
+
+**Open decisions (not decided, nothing changed for them)**
+1. Should a notes-only user (notes, but no solves) get the 14-day backup reminder? Today `needsBackupReminder(solves, lastBackupAt, today)` in `core/backup.js` only looks at solves and the last backup date: with no solves and no backup it never fires, so notes alone are never nudged, and for someone with solves the 14 days count from the oldest solve, not from the first note.
+2. Settings' restore message should mention notes (`importBackup` already returns `noteCount`). Needs your wording.
+3. Android Back does not close a card or pattern sheet (reported by you; not changed here). Closing a sheet with Back would need the sheet to take part in browser history, which means touching `ui/sheet.js`, and so every screen that opens a sheet (Home, Path, Stats, Settings, Cards).
+

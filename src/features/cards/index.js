@@ -1,6 +1,8 @@
 // Cards screen: the revision cards, with a note for each card and each pattern.
 // A Python / Java / C++ switch and a search box on top, then one row of chips (All, Patterns, then the topics);
-// tiles grouped by topic under them. A small pencil on a tile means you wrote a note there. Tapping a tile opens a bottom sheet:
+// tiles grouped by topic under them. A small pencil on a tile means you wrote a note there; a green check means the problem is
+// solved (read from state.solves, never written), and the "Solved only" chip keeps only those cards (revision mode).
+// Tapping a tile opens a bottom sheet:
 //   card sheet    = the question stays pinned, the answer builds up one layer at a time (clue, idea, trap, walk-through)
 //   pattern sheet = the template, its variants, the Remember text, the language trap and the problems that use it
 //   both sheets have a note box near the top (note-editor.js); notes live in the app state (state.notes) and the backup.
@@ -16,7 +18,7 @@ import { showToast } from '../../ui/toast.js';
 import {
   LANGS, normalizeLang, langLabel, hueForTopic, topicsOf, groupByTopic, filterItems, hasFilter, problemsWord,
   buildCardLayers, languageTrap, revealButtonText, revealProgress, navigationList, neighbours,
-  splitComment, memberItems, parseDeepLink,
+  splitComment, memberItems, parseDeepLink, solvedIdSet,
 } from './model.js';
 
 // The real deck: loaded on demand, so the big file stays out of app start-up.
@@ -38,6 +40,10 @@ function prefersReducedMotion() {
 }
 
 export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
+  // "Solved only" belongs to the feature, not to one visit: it stays on while you hop between tabs, and a new app start
+  // begins with it off. Nothing is stored (no setting, not in the backup).
+  let solvedOnly = false;
+
   function mount(root, ctx) {
     const { store, actions } = ctx;
 
@@ -58,6 +64,8 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
     let view = null;          // what the open sheet shows: { kind: 'card', id, revealed, hue } or { kind: 'pattern', id, hue }
     let lastLang = readLang();
     let lastNotes = store.get().notes;
+    let lastSolves = store.get().solves;
+    let solvedIds = solvedIdSet(lastSolves);
     let noteEditor = null;    // the note box of the open sheet
     let tileEls = new Map();  // note key -> { el, marker } for every tile on the grid, so a pencil can appear without redrawing
     let frame = null;
@@ -137,13 +145,29 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
           label: name, topic: name, view: 'cards', active: tab === 'cards' && chosen === name, go: () => pickChip('cards', name),
         })),
       ];
+      // "Solved only" cuts across the other chips (it keeps the topic you picked), so it sits first and looks like a switch.
+      // Patterns have no solved state, so on that view it is dimmed and does nothing.
+      const solvedChip = h('button', {
+        type: 'button', class: `cards-chip cards-chip--solved${solvedOnly ? ' is-active' : ''}`,
+        'aria-pressed': String(solvedOnly), disabled: tab !== 'cards', dataset: { filter: 'solved' },
+        onclick: toggleSolvedOnly,
+      }, icon('check', 16), 'Solved only');
       controlsHost.replaceChildren(
         h('div', { class: 'cards-chips', role: 'group', 'aria-label': 'Show' },
+          solvedChip,
+          h('span', { class: 'cards-chips__divider', 'aria-hidden': 'true' }),
           chips.map((chip) => h('button', {
             type: 'button', class: `cards-chip${chip.active ? ' is-active' : ''}${chip.view === 'patterns' ? ' cards-chip--patterns' : ''}`,
             'aria-pressed': String(chip.active), dataset: { topic: chip.topic, view: chip.view },
             onclick: chip.go,
           }, chip.label))));
+    }
+
+    function toggleSolvedOnly() {
+      if (tab !== 'cards') return;
+      solvedOnly = !solvedOnly;
+      renderControls();
+      renderGrid();
     }
 
     function pickChip(nextTab, nextTopic) {
@@ -153,12 +177,18 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
       renderGrid();
     }
 
-    function clearFilters() {
+    function clearFilters({ includeSolved = false } = {}) {
       query = '';
       searchInput.value = '';
       topic = null;
+      if (includeSolved) solvedOnly = false;
       renderControls();
       renderGrid();
+    }
+
+    // The set of solved problem numbers while "Solved only" is on and the cards are showing, otherwise null (no filter).
+    function solvedFilter() {
+      return tab === 'cards' && solvedOnly ? solvedIds : null;
     }
 
     // ---------- the grid ----------
@@ -216,25 +246,32 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
       old.destroy();
     }
 
+    // A green check on a card whose problem is solved. Read only: the Cards tab never changes a solve.
+    function solvedMarker() {
+      return h('span', { class: 'cards-tile__solved', role: 'img', 'aria-label': 'Solved' }, icon('check', 16));
+    }
+
     function tile(item, kind) {
       const isCard = kind === 'cards';
       const key = noteKeyFor(kind, item.id);
       const marker = storedNote(key) ? noteMarker() : null;
+      const solved = isCard && solvedIds.has(item.id);
       const el = h('button', {
-        type: 'button', class: 'cards-tile', dataset: { id: String(item.id), kind },
+        type: 'button', class: `cards-tile${solved ? ' is-solved' : ''}`, dataset: { id: String(item.id), kind },
         onclick: () => (isCard ? openCard(item.id) : openPattern(item.id)),
       },
       text('span', 'cards-tile__id', isCard ? `#${item.id}` : item.id),
       h('span', { class: 'cards-tile__text' },
         text('span', 'cards-tile__name', item.name),
         text('span', 'cards-tile__sub', isCard ? item.subsection : problemsWord(item.members.length))),
+      solved ? solvedMarker() : null,
       marker);
       tileEls.set(key, { el, marker });
       return el;
     }
 
     function shownItems() {
-      return filterItems(items(), { query, topic: activeTopic() });
+      return filterItems(items(), { query, topic: activeTopic(), solvedIds: solvedFilter() });
     }
 
     function renderGrid() {
@@ -250,13 +287,22 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
         return;
       }
       const filter = { query, topic: activeTopic() };
-      const list = filterItems(items(), filter);
+      const list = filterItems(items(), { ...filter, solvedIds: solvedFilter() });
       const word = tab === 'cards' ? 'cards' : 'patterns';
       if (list.length === 0) {
-        if (hasFilter(filter)) {
+        if (solvedFilter() !== null) {
+          // Revision mode with nothing to show. One button gets you out: it turns "Solved only" off and clears the rest.
+          const narrowed = hasFilter(filter);
+          gridHost.replaceChildren(stateBox(
+            narrowed ? 'No solved cards match.' : 'No solved cards yet.',
+            narrowed
+              ? 'Try another word or topic, or show all the cards.'
+              : 'Tick a problem as solved on the Path or on Home, and its card shows up here.',
+            h('button', { type: 'button', class: 'btn btn--ghost cards-show-all', onclick: () => clearFilters({ includeSolved: true }) }, 'Show all cards')));
+        } else if (hasFilter(filter)) {
           gridHost.replaceChildren(stateBox(`No ${word} match.`,
             'Try another word, a problem number, or a different topic.',
-            h('button', { type: 'button', class: 'btn btn--ghost cards-clear', onclick: clearFilters }, 'Clear search')));
+            h('button', { type: 'button', class: 'btn btn--ghost cards-clear', onclick: () => clearFilters() }, 'Clear search')));
         } else {
           gridHost.replaceChildren(stateBox(`No ${word} yet.`, 'They will show up here once they are added.'));
         }
@@ -532,6 +578,12 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
       frame = requestAnimationFrame(() => {
         frame = null;
         if (!alive) return;
+        const solves = store.get().solves;
+        if (solves !== lastSolves) {
+          lastSolves = solves;
+          solvedIds = solvedIdSet(solves);
+          renderGrid(); // checks appear or go, and "Solved only" may now show a different list
+        }
         const notes = store.get().notes;
         if (notes !== lastNotes) {
           lastNotes = notes;

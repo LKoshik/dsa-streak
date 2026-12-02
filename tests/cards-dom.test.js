@@ -193,7 +193,7 @@ test('search: no match shows a friendly message and Clear search brings everythi
 test('chips: All, Patterns, then only topics that have cards in sheet order, and a chip narrows the grid', async () => {
   setup();
   const { root } = await mountCards();
-  assert.deepEqual(byClass(root, 'cards-chip').map((c) => c.textContent), ['All', 'Patterns', 'Arrays', 'Hashing']);
+  assert.deepEqual(byClass(root, 'cards-chip').map((c) => c.textContent.trim()), ['Solved only', 'All', 'Patterns', 'Arrays', 'Hashing']);
   assert.equal(chip(root, 'All').getAttribute('aria-pressed'), 'true');
   assert.equal(chip(root, 'Patterns').getAttribute('aria-pressed'), 'false');
   chip(root, 'Hashing').click();
@@ -680,6 +680,161 @@ test('deep link: waits for the deck, and survives a failed first load', async ()
 
 // ---------- house rules (read from the source) ----------
 
+// ---------- phase E: solved checks and "Solved only" ----------
+
+const solvesOf = (...ids) => ids.map((problemId) => ({ problemId, day: '2026-06-10', at: 1 }));
+const hasCheck = (tile) => byClass(tile, 'cards-tile__solved').length === 1;
+const solvedChip = (root) => byClass(root, 'cards-chip--solved')[0];
+
+async function mountWithSolves(ids, { feature = createCardsFeature({ loadDeck: async () => STUB_DECK }), store = null } = {}) {
+  const useStore = store || createStore({ settings: { cardLang: 'python' }, notes: {}, solves: solvesOf(...ids) });
+  const actions = { async saveNote() { return true; }, setCardLang() { return true; } };
+  const root = document.createElement('main');
+  dom.body.append(root);
+  const unmount = feature.mount(root, { store: useStore, actions, selectors: {} });
+  await settle();
+  return { root, store: useStore, unmount, feature };
+}
+
+test('solved checks: a solved problem shows a check on its tile, the others do not, patterns never do', async () => {
+  setup();
+  const { root } = await mountWithSolves([21, 33]);
+  assert.equal(hasCheck(tileFor(root, 21)), true);
+  assert.equal(hasCheck(tileFor(root, 26)), false);
+  assert.equal(hasCheck(tileFor(root, 33)), true);
+  const check = byClass(tileFor(root, 21), 'cards-tile__solved')[0];
+  assert.equal(check.getAttribute('role'), 'img');
+  assert.equal(check.getAttribute('aria-label'), 'Solved');
+  assert.ok(tileFor(root, 21).classList.contains('is-solved'));
+  chip(root, 'Patterns').click();
+  assert.equal(byClass(root, 'cards-tile__solved').length, 0);
+});
+
+test('solved checks: a user with no solves (or an old state without the list) sees no checks and nothing breaks', async () => {
+  setup();
+  const { root } = await mountWithSolves([]);
+  assert.equal(byClass(root, 'cards-tile__solved').length, 0);
+  const bare = createStore({ settings: { cardLang: 'python' }, notes: {} }); // no solves key at all
+  const second = await mountWithSolves([], { store: bare });
+  assert.equal(byClass(second.root, 'cards-tile__solved').length, 0);
+  assert.equal(tilesOf(second.root).length, 3);
+});
+
+test('solved checks: the check comes before the pencil when a solved card also has a note', async () => {
+  setup();
+  const store = createStore({ settings: { cardLang: 'python' }, notes: { 'c:21': { text: 'mine', updatedAt: 1 } }, solves: solvesOf(21) });
+  const { root } = await mountWithSolves([], { store });
+  const classes = tileFor(root, 21).children.filter((c) => c.nodeType === 1).map((c) => c.classList.list()[0]);
+  assert.ok(classes.indexOf('cards-tile__solved') > -1 && classes.indexOf('cards-tile__note') > classes.indexOf('cards-tile__solved'), classes.join(','));
+});
+
+test('Solved only: keeps solved cards, is pressed while on, and turning it off brings everything back', async () => {
+  setup();
+  const { root } = await mountWithSolves([21, 33]);
+  assert.equal(solvedChip(root).getAttribute('aria-pressed'), 'false');
+  solvedChip(root).click();
+  assert.deepEqual(tileNames(root), ['Two Sum', 'Basic Hashing']);
+  assert.equal(solvedChip(root).getAttribute('aria-pressed'), 'true');
+  solvedChip(root).click();
+  assert.equal(tilesOf(root).length, 3);
+  assert.equal(solvedChip(root).getAttribute('aria-pressed'), 'false');
+});
+
+test('Solved only: works together with the topic chips and the search box', async () => {
+  setup();
+  const { root } = await mountWithSolves([21, 33]);
+  solvedChip(root).click();
+  chip(root, 'Arrays').click();
+  assert.deepEqual(tileNames(root), ['Two Sum']);
+  chip(root, 'All').click();
+  type(searchBox(root), 'hashing');
+  assert.deepEqual(tileNames(root), ['Basic Hashing']);
+});
+
+test('Solved only: is dimmed and does nothing on the Patterns view', async () => {
+  setup();
+  const { root } = await mountWithSolves([21]);
+  solvedChip(root).click();
+  chip(root, 'Patterns').click();
+  assert.ok(solvedChip(root).disabled === true || solvedChip(root).getAttribute('disabled') !== null, 'dimmed and disabled on Patterns');
+  assert.equal(tilesOf(root).length, 2); // both patterns, the filter does not apply to them
+  solvedChip(root).click();               // a disabled chip must not toggle anything even if poked
+  chip(root, 'All').click();
+  assert.deepEqual(tileNames(root), ['Two Sum']); // it is still on
+});
+
+test('Solved only: stays on when you leave the tab and come back, and starts off in a new feature (app start)', async () => {
+  setup();
+  const feature = createCardsFeature({ loadDeck: async () => STUB_DECK });
+  const first = await mountWithSolves([21], { feature });
+  solvedChip(first.root).click();
+  first.unmount();
+  const second = await mountWithSolves([21], { feature });
+  assert.equal(solvedChip(second.root).getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(tileNames(second.root), ['Two Sum']);
+  const fresh = await mountWithSolves([21]);
+  assert.equal(solvedChip(fresh.root).getAttribute('aria-pressed'), 'false');
+  assert.equal(tilesOf(fresh.root).length, 3);
+});
+
+test('Solved only: nothing solved yet shows a helpful message, and Show all cards turns it off', async () => {
+  setup();
+  const { root } = await mountWithSolves([]);
+  solvedChip(root).click();
+  assert.equal(tilesOf(root).length, 0);
+  assert.ok(hasText(root, 'No solved cards yet.'));
+  const showAll = byClass(root, 'cards-show-all')[0];
+  assert.ok(showAll);
+  showAll.click();
+  assert.equal(tilesOf(root).length, 3);
+  assert.equal(solvedChip(root).getAttribute('aria-pressed'), 'false');
+});
+
+test('Solved only: solved cards that the search or topic excludes say so, and Show all cards clears everything', async () => {
+  setup();
+  const { root } = await mountWithSolves([21]);
+  solvedChip(root).click();
+  chip(root, 'Hashing').click();
+  assert.ok(hasText(root, 'No solved cards match.'));
+  byClass(root, 'cards-show-all')[0].click();
+  assert.equal(tilesOf(root).length, 3);
+  assert.equal(chip(root, 'All').getAttribute('aria-pressed'), 'true');
+  assert.equal(searchBox(root).value, '');
+});
+
+test('Solved only: the plain "Clear search" button still works as before when Solved only is off', async () => {
+  setup();
+  const { root } = await mountWithSolves([21]);
+  type(searchBox(root), 'zzzz');
+  assert.equal(tilesOf(root).length, 0);
+  byClass(root, 'cards-clear')[0].click();
+  assert.equal(tilesOf(root).length, 3);
+});
+
+test('solved checks follow the store: a solve that changes while the screen is open updates the checks and the filter', async () => {
+  setup();
+  const { root, store } = await mountWithSolves([21]);
+  solvedChip(root).click();
+  assert.deepEqual(tileNames(root), ['Two Sum']);
+  store.set({ solves: solvesOf(21, 33) });
+  dom.flushFrames();
+  await settle();
+  assert.deepEqual(tileNames(root), ['Two Sum', 'Basic Hashing']);
+  assert.equal(hasCheck(tileFor(root, 33)), true);
+});
+
+test('Solved only and the checks never write: no solves, settings or notes change, and no action is called', async () => {
+  setup();
+  const { root, store } = await mountWithSolves([21]);
+  const before = store.get();
+  solvedChip(root).click();
+  tileFor(root, 21).click();
+  solvedChip(root).click();
+  assert.equal(store.get().solves, before.solves);
+  assert.equal(store.get().settings, before.settings);
+  assert.equal(store.get().notes, before.notes);
+});
+
 test('house rules: card text never goes through innerHTML, and the language is saved through actions.setCardLang', () => {
   const files = [
     ...readdirSync(new URL('../src/features/cards/', import.meta.url)).map((f) => new URL(`../src/features/cards/${f}`, import.meta.url)),
@@ -692,7 +847,15 @@ test('house rules: card text never goes through innerHTML, and the language is s
   const screen = readFileSync(new URL('../src/features/cards/index.js', import.meta.url), 'utf8');
   assert.match(screen, /actions\.setCardLang\(/);
   assert.ok(!/\.check\b/.test(screen), 'the screen never reads the author-only check field');
-  assert.ok(!/\b(solves|streak|xp|freezes?)\b/i.test(screen.replace(/\/\/.*$/gm, '')), 'the screen does not touch solves, streak, XP or freezes');
+  // Cards read what is solved (for the checks and "Solved only") but never change it. Streak, XP and freezes are off limits.
+  const code = screen.replace(/\/\/.*$/gm, '');
+  assert.ok(!/\b(streak|xp|freezes?)\b/i.test(code), 'the screen does not touch streak, XP or freezes');
+  const called = [...code.matchAll(/\bactions\.(\w+)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(called)].sort(), ['saveNote', 'setCardLang'], 'the only things the Cards screen may write are notes and the card language');
+  assert.ok(!/\bstore\.set\(/.test(code), 'the screen never writes to the store itself (writes go through actions)');
+  // The shared "Open card" helper only changes the address.
+  const opener = readFileSync(new URL('../src/features/cards/open-card.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
+  assert.ok(!/\b(actions|store|solves|streak|xp|freezes?)\b/i.test(opener), 'open-card.js writes nothing');
   const model = readFileSync(new URL('../src/features/cards/model.js', import.meta.url), 'utf8');
   assert.ok(!/\.check\b/.test(model.replace(/\/\/.*$/gm, '')), 'the model never reads the check field');
 });
