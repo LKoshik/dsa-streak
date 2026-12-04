@@ -14,6 +14,7 @@ import { rewardView } from '../../ui/reward-toast.js';
 import { homeCopy, emberMoodFor, weekdayLetter } from './copy.js';
 import { computeRewards } from './rewards.js';
 import { topicHue } from '../path/model.js';
+import { canOpenCard, openCardFor } from '../cards/open-card.js';
 import { levelFromXp } from '../../core/xp.js';
 import { addDays } from '../../core/dates.js';
 import { soundForSolve } from '../../core/sound-events.js';
@@ -199,9 +200,14 @@ function mount(root, ctx) {
   // ---------- the Next up card: normal state and "just solved" state ----------
 
   // Progress of the current section: a rounded bar with its count beside it (same spot in both card states).
-  const progress = (from, to, count, title) => h('div', { class: 'next2__progress' },
+  // The "Open card" link rides at the end of this row, in both card states, so the card is not one pixel taller than before.
+  // It shows only when the problem has a revision card, and it only opens the Cards tab: it never solves or changes anything.
+  const progress = (from, to, count, title, problem) => h('div', { class: 'next2__progress' },
     h('div', { class: 'next2__strip', 'aria-hidden': 'true' }, h('i', { style: { '--p': String(to), '--from': String(from) } })),
-    h('span', { class: 'next2__count', title }, count));
+    h('span', { class: 'next2__count', title }, count),
+    canOpenCard(problem.id)
+      ? h('button', { type: 'button', class: 'next2__card', 'aria-label': `Open card for #${problem.id} ${problem.title}`, onclick: () => openCardFor(problem.id) }, 'Open card')
+      : null);
 
   function nextCard(home) {
     if (celebrating) return solvedCard(home);
@@ -233,7 +239,7 @@ function mount(root, ctx) {
         h('div', { class: 'next2__meta' },
           p.difficulty ? h('span', { class: `tag tag--${p.difficulty.toLowerCase()}` }, p.difficulty) : null,
           h('span', { class: 'next2__where' }, `${n.topic} · ${p.subsection}`)),
-        progress(frac, frac, `${n.subDone}/${n.subTotal}`, `${n.subDone} of ${n.subTotal} solved in ${p.subsection}`),
+        progress(frac, frac, `${n.subDone}/${n.subTotal}`, `${n.subDone} of ${n.subTotal} solved in ${p.subsection}`, p),
         h('div', { class: 'next2__actions' },
           h('button', { type: 'button', class: 'btn-text', 'aria-label': `Skip #${p.id} for now`, onclick: () => onSkip(p) }, 'Skip'),
           h('button', { type: 'button', class: `btn ${bonus ? 'btn--blue' : 'btn--green'} next2__solved`, onclick: () => onSolved(p) }, bonus ? 'Solved one more' : 'Solved'))));
@@ -258,7 +264,7 @@ function mount(root, ctx) {
       h('div', { class: 'next2__body' },
         h('h2', { class: 'next2__title' }, c.problem.title),
         h('div', { class: 'reward-row' }, chips.map((t, i) => h('span', { class: `reward-chip${i === 0 ? ' reward-chip--xp' : ''}`, style: { '--i': String(i) } }, t))),
-        progress(c.sub.from, c.sub.done / c.sub.total, `${c.sub.done}/${c.sub.total}`, `${c.sub.done} of ${c.sub.total} solved`),
+        progress(c.sub.from, c.sub.done / c.sub.total, `${c.sub.done}/${c.sub.total}`, `${c.sub.done} of ${c.sub.total} solved`, c.problem),
         h('div', { class: 'next2__actions' }, h('button', { type: 'button', class: 'btn-text', onclick: onUndo }, 'Undo'), next)));
   }
 

@@ -57,7 +57,7 @@ afterEach(() => {
 
 test('stats is registered as the third screen', () => {
   assert.equal(stats.id, 'stats');
-  assert.equal(features[2], stats);
+  assert.equal(features[3], stats);
 });
 
 test('stats: a new user sees a dim zero streak, an empty bar, zeros in the row and a plain calendar with today outlined', async () => {

@@ -28,3 +28,12 @@ export function limitErrors(errors, max = MAX_ERRORS_SHOWN) {
 export function solvedWords(count) {
   return `${count} solved ${count === 1 ? 'problem' : 'problems'}`;
 }
+
+const counted = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// The message after a restore: 'Restored 120 solves and 14 notes.'
+// A file that brought no notes (for example a version 1 file) keeps the older wording.
+export function restoredMessage(solveCount, noteCount) {
+  if (!noteCount) return `Backup restored: ${solvedWords(solveCount)}.`;
+  return `Restored ${counted(solveCount, 'solve')} and ${counted(noteCount, 'note')}.`;
+}

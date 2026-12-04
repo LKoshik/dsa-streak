@@ -46,6 +46,23 @@ test('listPrecacheFiles: relative URLs, sorted, no sw.js and no source maps', ()
   assert.deepEqual(listPrecacheFiles(dir), ['./app.css', './app.js', './icons/x.png', './index.html', './manifest.webmanifest']);
 });
 
+test('a file in a subfolder such as chunks/ is precached, and changing it makes a new version', () => {
+  const chunk = 'chunks/cards.data-ABC123.js';
+  const dir = makeDist({ ...BASE, [chunk]: 'export const DECK = {};' });
+  assert.ok(listPrecacheFiles(dir).includes(`./${chunk}`));
+  const { version, urls } = finalizeDist(dir);
+  assert.ok(urls.includes(`./${chunk}`));
+  assert.ok(read(dir).includes(`"./${chunk}"`), 'the built sw.js names the chunk in PRECACHE_URLS');
+  // A deeper folder works too, and a chunk's source map is still left out.
+  const deep = makeDist({ ...BASE, 'chunks/deep/x.js': 'x', 'chunks/x.js.map': 'm' });
+  const deepUrls = listPrecacheFiles(deep);
+  assert.ok(deepUrls.includes('./chunks/deep/x.js'));
+  assert.ok(!deepUrls.includes('./chunks/x.js.map'));
+  // The version depends on the chunk's contents.
+  const other = makeDist({ ...BASE, [chunk]: 'export const DECK = { changed: true };' });
+  assert.notEqual(finalizeDist(other).version, version);
+});
+
 test('buildVersion: stable, and changes when a file changes, is added or renamed', () => {
   const a = makeDist(BASE);
   const b = makeDist(BASE);

@@ -9,6 +9,7 @@ import { TOPICS, getProblem } from '../src/core/catalog.js';
 import path from '../src/features/path/index.js';
 import home from '../src/features/home/index.js';
 import { features } from '../src/features/index.js';
+import { hasCard } from '../src/cards/cards.index.js';
 
 const NOON = (y, m, d) => new Date(y, m - 1, d, 12).getTime();
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -381,7 +382,7 @@ test('path: unmount closes the sheet, removes its classes and stops listening', 
 });
 
 test('path: the Path tab is still the second tab', () => {
-  assert.deepEqual(features.map((f) => f.id), ['home', 'path', 'stats', 'settings']);
+  assert.deepEqual(features.map((f) => f.id), ['home', 'path', 'cards', 'stats', 'settings']);
   assert.equal(path.label, 'Path');
 });
 
@@ -423,4 +424,83 @@ test('path: the ring is split into one arc per 5 problems of that subsection', a
   // The node and its ring live in the same 96 px stage, so they share one centre.
   assert.equal(ring.parent.classList.contains('node__stage'), true);
   assert.equal(ring.parent.children.includes(nodeButton(root, 't0s2')), true);
+});
+
+// ---------- phase E: Open card on the section sheet ----------
+
+const cardButtons = (scope) => byClass(scope, 'prow__card');
+const rowItems = () => (sheetLayer() ? byClass(sheetLayer(), 'prow-item') : []);
+const rowId = (item) => Number(/#(\d+)/.exec(byClass(item, 'prow__meta')[0].textContent)[1]);
+
+// Runs a test body with a pretend location, so the button's address change can be read back.
+async function withLocation(body) {
+  const savedLocation = globalThis.location;
+  globalThis.location = { hash: '#/path' };
+  try { await body(); } finally {
+    if (savedLocation === undefined) delete globalThis.location; else globalThis.location = savedLocation;
+  }
+}
+
+test('path: Open card shows on every row whose problem has a card, with its own label, and never as a Continue here', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  assert.equal(rows().length, 6);
+  assert.equal(cardButtons(sheetLayer()).length, 6);
+  const first = cardButtons(rowItems()[0])[0];
+  assert.equal(first.textContent.trim(), 'Open card');
+  assert.equal(first.getAttribute('aria-label'), 'Open card for #1');
+  assert.equal(first.tagName, 'button');
+  assert.equal(byClass(sheetLayer(), 'prow__go').length, 5); // Continue here is still only on the rows that are not Next up
+  assert.equal(byClass(rowItems()[0], 'prow__go').length, 0); // the Next up row has Open card only
+});
+
+test('path: a problem without a card gets no Open card button, and keeps its Continue here', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't4s1').click(); // Recursion: Subsequence Pattern Problems, which starts with #83 (no card)
+  const items = rowItems();
+  assert.ok(items.length > 1);
+  const missing = items.filter((item) => !hasCard(rowId(item)));
+  const present = items.filter((item) => hasCard(rowId(item)));
+  assert.ok(missing.length >= 1 && present.length >= 1, 'this section mixes problems with and without a card');
+  for (const item of missing) {
+    assert.equal(cardButtons(item).length, 0);
+    assert.equal(byClass(item, 'prow__go').length, 1);
+  }
+  for (const item of present) assert.equal(cardButtons(item).length, 1);
+});
+
+test('path: Open card goes to #/cards/<number> and changes nothing: no solve, no streak, no XP, no setting', async () => {
+  await setup({ solves: [solve(1)] });
+  await withLocation(async () => {
+    const { root } = mountPath();
+    nodeButton(root, 't0s0').click();
+    const before = { ...actions.store.get() };
+    const homeBefore = selectors.selectHome(before);
+    cardButtons(rowItems()[2])[0].click(); // #3
+    assert.equal(location.hash, '#/cards/3');
+    const after = actions.store.get();
+    assert.equal(after.solves, before.solves);
+    assert.equal(after.settings, before.settings);
+    assert.equal(after.notes, before.notes);
+    assert.deepEqual(selectors.selectHome(after), homeBefore); // streak, XP, freezes, daily goal, Next up: all of it
+    assert.ok(homeBefore.xp.total > 0 && homeBefore.solvedCount === 1, 'the comparison is not vacuous');
+    assert.deepEqual(fake.solves, [solve(1)]);
+  });
+});
+
+test('path: tapping Open card never ticks the row (it is a separate button, not inside the checkbox)', async () => {
+  await setup();
+  await withLocation(async () => {
+    const { root } = mountPath();
+    nodeButton(root, 't0s0').click();
+    const item = rowItems()[1];
+    const checkbox = byClass(item, 'prow')[0];
+    assert.equal(cardButtons(checkbox).length, 0, 'no button inside the checkbox button');
+    cardButtons(item)[0].click();
+    await settle();
+    assert.equal(checkbox.getAttribute('aria-checked'), 'false');
+    assert.equal(actions.store.get().solves.length, 0);
+  });
 });

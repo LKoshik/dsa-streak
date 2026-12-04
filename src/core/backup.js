@@ -2,15 +2,21 @@
 // Pure code: no screen, no storage, no clock (callers pass the time in).
 //
 // The file is JSON text:
-//   { app: 'dsa-streak', version: 1, exportedAt: '2026-06-10T09:30:00.000Z',
+//   { app: 'dsa-streak', version: 2, exportedAt: '2026-06-10T09:30:00.000Z',
 //     settings: { goalHistory, theme, currentTopic, currentProblemId, skippedIds, lastBackupAt },
-//     solves: [{ problemId, day, at }] }
+//     solves: [{ problemId, day, at }],
+//     notes: [{ key, text, updatedAt }] }          <- new in version 2, sorted by key
+// This app WRITES version 2 and READS versions 1 and 2. A version 1 file (made before notes existed)
+// has no notes, so restoring it keeps the notes already on the phone.
+// Phone settings that belong to one phone (sound, cardLang) are never in the file.
 import { PROBLEMS } from './problems.data.js';
 import { TOPICS } from './catalog.js';
 import { isValidDay, toDayString, eachDay } from './dates.js';
+import { MAX_NOTE_CHARS, isValidNoteKey } from './notes.js';
 
 export const BACKUP_APP = 'dsa-streak';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
+const READABLE_VERSIONS = [1, 2];
 export const BACKUP_REMINDER_DAYS = 14;
 const THEMES = ['system', 'light', 'dark'];
 const ISO_START = /^\d{4}-\d{2}-\d{2}T/;
@@ -31,9 +37,19 @@ export function backupFileName(date) {
   return `dsa-streak-backup-${toDayString(date)}.json`;
 }
 
+// Turns the notes into the file's list, sorted by key. `notes` is the app's notes object
+// ({ 'c:21': { text, updatedAt } }); a ready-made list of { key, text, updatedAt } works too.
+// Keys are compared as plain text (not with a language-aware sort), so the order is the same on every phone.
+function notesToList(notes) {
+  const list = Array.isArray(notes)
+    ? notes.map((n) => ({ key: n.key, text: n.text, updatedAt: n.updatedAt }))
+    : Object.entries(notes).map(([key, n]) => ({ key, text: n.text, updatedAt: n.updatedAt }));
+  return list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
 // Makes the backup object. `now` is a time in milliseconds.
 // lastBackupAt inside the file is the export time itself, so a restored phone remembers it.
-export function buildBackup({ solves, settings }, now) {
+export function buildBackup({ solves, settings, notes = {} }, now) {
   return {
     app: BACKUP_APP,
     version: BACKUP_VERSION,
@@ -47,6 +63,7 @@ export function buildBackup({ solves, settings }, now) {
       lastBackupAt: now,
     },
     solves: solves.map((s) => ({ problemId: s.problemId, day: s.day, at: s.at })),
+    notes: notesToList(notes),
   };
 }
 
@@ -149,6 +166,37 @@ function checkSolves(solves, validIds, errors) {
   });
 }
 
+// Checks the notes list (version 2 files only).
+function checkNotes(notes, validIds, errors) {
+  if (!Array.isArray(notes)) {
+    errors.push('Notes are missing or are not a list (a version 2 backup needs a notes list, even an empty one).');
+    return;
+  }
+  const seen = new Set();
+  notes.forEach((note, i) => {
+    const name = `Note ${i + 1}`;
+    if (!isObject(note)) {
+      errors.push(`${name} is not an object.`);
+      return;
+    }
+    if (!isValidNoteKey(note.key, validIds)) {
+      errors.push(`${name}: key ${show(note.key)} is not a note key of this list (use c: and a problem number, like "c:21", or t: and T plus a number, like "t:T4").`);
+    } else if (seen.has(note.key)) {
+      errors.push(`${name}: key ${show(note.key)} appears more than once.`);
+    } else {
+      seen.add(note.key);
+    }
+    if (typeof note.text !== 'string') {
+      errors.push(`${name}: text must be a string.`);
+    } else if (note.text.length > MAX_NOTE_CHARS) {
+      errors.push(`${name}: text is ${note.text.length} characters long, but a note can have at most ${MAX_NOTE_CHARS}.`);
+    }
+    if (!isNumber(note.updatedAt)) {
+      errors.push(`${name}: updatedAt ${show(note.updatedAt)} must be a number (a time in milliseconds).`);
+    }
+  });
+}
+
 // Checks a parsed backup. Returns { ok, errors } with EVERY problem found, as readable text.
 // `validIds` is only for tests (a Set or list of allowed problem numbers).
 export function validateBackup(data, validIds = DEFAULT_VALID_IDS) {
@@ -160,14 +208,17 @@ export function validateBackup(data, validIds = DEFAULT_VALID_IDS) {
   if (data.app !== BACKUP_APP) {
     errors.push(`This is not a DSA Streak backup: app is ${show(data.app)}, expected "${BACKUP_APP}".`);
   }
-  if (data.version !== BACKUP_VERSION) {
-    errors.push(`Unsupported backup version ${show(data.version)}: this app reads version ${BACKUP_VERSION}.`);
+  if (!READABLE_VERSIONS.includes(data.version)) {
+    errors.push(`Unsupported backup version ${show(data.version)}: this app reads versions ${READABLE_VERSIONS.join(' and ')}.`);
   }
   if (typeof data.exportedAt !== 'string' || !ISO_START.test(data.exportedAt) || Number.isNaN(Date.parse(data.exportedAt))) {
     errors.push(`exportedAt ${show(data.exportedAt)} is not a valid date and time.`);
   }
   checkSettings(data.settings, ids, errors);
   checkSolves(data.solves, ids, errors);
+  // Only a version 2 file has notes. A version 1 file is never checked for them
+  // (if it happens to carry a "notes" field anyway, that field is ignored).
+  if (data.version === 2) checkNotes(data.notes, ids, errors);
   return { ok: errors.length === 0, errors };
 }
 
@@ -183,7 +234,10 @@ export function parseBackup(text, validIds) {
   return { ...result, data: result.ok ? data : null };
 }
 
-// A VALID backup -> the data the app stores: { solves, settings }. Unknown fields are dropped.
+// A VALID backup -> the data the app stores: { solves, settings, notes }. Unknown fields are dropped.
+// notes is a list of { key, text, updatedAt } for a version 2 file, and undefined for a version 1 file.
+// undefined means "this file says nothing about notes", so the restore keeps the notes already on the phone.
+// A note with empty or blank text is left out: saving a blank note deletes it, so the app never stores one.
 export function backupToState(backup) {
   const s = backup.settings;
   return {
@@ -196,19 +250,27 @@ export function backupToState(backup) {
       skippedIds: Array.isArray(s.skippedIds) ? [...s.skippedIds] : [],
       lastBackupAt: typeof s.lastBackupAt === 'number' ? s.lastBackupAt : null,
     },
+    notes: backup.version === 2
+      ? backup.notes
+        .filter((n) => n.text.trim() !== '')
+        .map((n) => ({ key: n.key, text: n.text, updatedAt: n.updatedAt }))
+      : undefined,
   };
 }
 
 // Should Home nudge you to back up? (Brief D9)
-// 14 or more days since the last backup. Never backed up: counted from the oldest solve.
-// No solves and no backup: nothing to protect, so no reminder.
-// `effectiveToday` is a day text; `lastBackupAt` is a time in milliseconds or null.
-export function needsBackupReminder(solves, lastBackupAt, effectiveToday) {
+// 14 or more days since the last backup. Never backed up: counted from the oldest solve or the oldest note,
+// whichever is older. A note counts from the day it was last saved (updatedAt is the only time it keeps).
+// No solves, no notes and no backup: nothing to protect, so no reminder.
+// `effectiveToday` is a day text; `lastBackupAt` is a time in milliseconds or null;
+// `notes` is the app's notes object ({ 'c:21': { text, updatedAt } }).
+export function needsBackupReminder(solves, lastBackupAt, effectiveToday, notes = {}) {
   let reference = null;
   if (typeof lastBackupAt === 'number') {
     reference = toDayString(new Date(lastBackupAt));
   } else {
-    for (const s of solves) if (reference === null || s.day < reference) reference = s.day;
+    const days = [...solves.map((s) => s.day), ...Object.values(notes).map((n) => toDayString(new Date(n.updatedAt)))];
+    for (const day of days) if (reference === null || day < reference) reference = day;
   }
   if (reference === null || reference > effectiveToday) return false;
   return eachDay(reference, effectiveToday).length - 1 >= BACKUP_REMINDER_DAYS;

@@ -5,7 +5,8 @@ A small phone app that helps you solve **one DSA problem a day** from Striver's 
 It does not host or teach any problems. It only remembers which problem is next, counts your streak,
 and nudges you to open the real sheet on takeUforward. Think of it as a Duolingo-style habit tracker
 for the A2Z sheet: streak flame, streak freezes, daily goal ring, XP and levels, a winding path of
-topics, a stats calendar, and small sounds and animations when you solve something.
+topics, a stats calendar, revision cards with your own notes, and small sounds and animations when you
+solve something.
 
 It is a PWA (a website you can install like an app). It works offline, and everything you do stays
 on your phone. There is no server and no account.
@@ -39,11 +40,43 @@ npm run preview   # serves dist/ at http://localhost:8080/ so you can try instal
 ```
 
 `npm run build` first rebuilds `src/core/problems.data.js` from the A2Z files in `tools/source/`,
-then bundles the app with esbuild, then fills in the service worker's file list and version.
+then the revision-card files in `src/cards/` (see below), then bundles the app with esbuild, then
+fills in the service worker's file list and version.
 `dist/` is generated, so it is not stored in git.
 
 Every address in the built app is relative (`./app.js`, `./manifest.webmanifest`, and so on), so the
 same build works at `http://localhost:8080/` and at `https://<your-username>.github.io/<repo>/`.
+
+## Revision cards
+
+The **Cards** tab (third of the five tabs) holds a short revision card for most problems (280 of the 405) and
+36 pattern cards. Pick Python, Java or C++ at the top (the card language is a setting of that phone), search
+by name, number or topic, and tap a tile to open its card. A card shows the question first, and you reveal
+it one layer at a time (clue, idea, trap, then a walk-through, when the card has them). Every card and
+pattern also has a **note box** that saves as you type; a small pencil on a tile means there is a note.
+A saved note starts folded up: tap the **Note** row to read it, tap the text to edit it. Android's Back button
+closes an open card (or any other sheet) and stays on the same screen.
+
+- **Open card** buttons: on every problem in a Path section sheet, and on Home's Next up and just-solved
+  card. They show only when the problem has a card, and they only open the Cards tab. Links work too:
+  `#/cards/21` opens card 21, `#/cards/T4` opens pattern T4.
+- **Checks and Solved only:** a card tile shows a green check when its problem is solved, and the
+  **Solved only** chip keeps just those cards (revision mode). It stays on while you move between tabs and
+  starts off again when the app starts. It is not stored anywhere.
+- **Cards never touch your streak, XP or freezes.** The Cards tab only *reads* what is solved. The only
+  things it writes are notes and the card language.
+
+The card texts live in `tools/source/cards/` (blocks of old browser scripts, read in the order given by
+`order.json`). **Do not edit** `src/cards/cards.data.js` or `src/cards/cards.index.js`: they are generated.
+To change or add a card, edit a block in `tools/source/cards/` and run:
+
+```
+npm run cards     # checks the blocks and rewrites src/cards/cards.data.js and cards.index.js
+```
+
+`npm run build` and `npm run dev` run it for you. It stops with a list of problems if a card is broken
+(a missing field, an unknown problem number). The deck is a separate file that loads when you first open the
+Cards tab, and the service worker keeps it for offline use.
 
 ## Deploy to GitHub Pages
 
@@ -94,8 +127,12 @@ So export a backup regularly:
 - Keep the file somewhere safe (Google Drive, email it to yourself, your computer).
 - To restore: **Settings**, then **Import backup**, pick the file, and confirm. Importing replaces all data
   on that phone.
+- Your card **notes** are in the backup file (backup version 2). Older version 1 files still restore; they
+  have no notes, so the notes already on the phone are kept. The card language and the sound setting belong
+  to one phone and are not in the file.
 
-The app reminds you when your last backup is 14 days old or more.
+The app reminds you when your last backup is 14 days old or more. If you never made one, it counts from your
+oldest solve or oldest note (a note counts from the day you last changed it).
 
 ## Folder map
 
@@ -103,24 +140,26 @@ The app reminds you when your last backup is 14 days old or more.
 .github/workflows/deploy.yml   test, build and deploy to GitHub Pages
 docs/                          design briefs (BRIEF_V2_AMENDMENTS.md, BRIEF_SOUND.md)
 HANDOFF.md                     notes at the end of each build phase
-package.json                   scripts: dev, test, build, preview, problems, check:db
+package.json                   scripts: dev, test, build, preview, problems, cards, check:db
 src/
   index.html                   the page shell
   main.js                      start-up: database, router, service worker
-  router.js                    hash router (#/home, #/path, #/stats, #/settings)
+  router.js                    hash router (#/home, #/path, #/cards, #/stats, #/settings)
   core/                        pure logic, no browser needed: dates, streak, xp, next problem,
                                catalog, calendar, backup, sound recipes and events,
                                problems.data.js (generated, do not edit)
+  cards/                       cards.data.js (the deck, loads lazily) and cards.index.js (list of ids, tiny);
+                               both generated by npm run cards, do not edit
   data/db.js                   IndexedDB: the only place that touches the database
   state/                       store, actions (change data), selectors (read data for screens)
   ui/                          small building blocks: dom helper, ring, toast, nav, bottom sheet,
                                theme, Ember mascot, sound engine, download, update banner
-  features/                    the four screens: home, path, stats, settings
+  features/                    the five screens: home, path, cards, stats, settings
   styles/main.css              all styles (light and dark)
   pwa/                         manifest, service worker, icons
 tests/                         node --test files; helpers/ holds the pretend page and storage
-tools/                         build.js, build-problems.js, pwa-build.js, preview.js, serve.js,
+tools/                         build.js, build-problems.js, build-cards.js, pwa-build.js, preview.js, serve.js,
                                db-check.html, sound-preview.html, make-icons.py (optional),
-                               source/ (the scraped A2Z sheet as JSON and CSV)
+                               source/ (the scraped A2Z sheet as JSON and CSV, and cards/: the card blocks)
 dist/                          build output (generated, not in git)
 ```

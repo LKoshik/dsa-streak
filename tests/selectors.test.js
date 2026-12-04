@@ -111,6 +111,13 @@ test('selectHome: solve dated after today (clock moved back) counts as today', (
   assert.equal(home.week[6].isToday, true);
 });
 
+test('selectHome: a person with only notes is reminded after 14 days', () => {
+  const notes = { 'c:1': { text: 'x', updatedAt: noon(0) } };
+  assert.equal(selectHome({ ...state([], day(14)), notes }).backupReminder, true);
+  assert.equal(selectHome({ ...state([], day(13)), notes }).backupReminder, false);
+  assert.equal(selectHome({ ...state([], day(14), { lastBackupAt: noon(10) }), notes }).backupReminder, false);
+});
+
 test('selectHome: backup reminder on and off', () => {
   const old = [solve(1, day(0))];
   // Never backed up: counts from the oldest solve. 14 days -> on, 13 days -> off.

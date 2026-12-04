@@ -12,6 +12,7 @@ import { createEmber, setEmberMood } from '../src/ui/ember.js';
 import { showToast } from '../src/ui/toast.js';
 import { features } from '../src/features/index.js';
 import { getProblem, TOPICS } from '../src/core/catalog.js';
+import { hasCard } from '../src/cards/cards.index.js';
 
 const NOON = (y, m, d) => new Date(y, m - 1, d, 12).getTime();
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -324,8 +325,8 @@ test('home: unmount stops listening to the store', async () => {
 test('nav: marks the active tab', () => {
   dom = installFakeDom();
   const nav = createNav(features);
-  assert.equal(nav.el.children.length, 4);
-  assert.deepEqual(features.map((f) => f.id), ['home', 'path', 'stats', 'settings']);
+  assert.equal(nav.el.children.length, 5);
+  assert.deepEqual(features.map((f) => f.id), ['home', 'path', 'cards', 'stats', 'settings']);
   nav.setActive('stats');
   const active = byClass(nav.el, 'is-active');
   assert.equal(active.length, 1);
@@ -549,4 +550,78 @@ test('home: done days show drawn checks in the week strip and no emoji anywhere 
   const { root } = mountHome();
   assert.equal(byClass(byClass(root, 'week')[0], 'icon--check').length, 2);
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\u2B50]/u.test(root.textContent), root.textContent);
+});
+
+// ---------- phase E: Open card on Home ----------
+
+const openCardButton = (root) => byClass(root, 'next2__card')[0] || null;
+async function withLocation(body) {
+  const savedLocation = globalThis.location;
+  globalThis.location = { hash: '#/home' };
+  try { await body(); } finally {
+    if (savedLocation === undefined) delete globalThis.location; else globalThis.location = savedLocation;
+  }
+}
+
+test('home: Next up shows Open card when the problem has a card, and it opens that card', async () => {
+  await setup();
+  await withLocation(async () => {
+    const { root } = mountHome();
+    const button = openCardButton(root);
+    assert.ok(button);
+    assert.equal(button.tagName, 'button');
+    assert.equal(button.textContent.trim(), 'Open card');
+    assert.equal(button.getAttribute('aria-label'), 'Open card for #1 Linear Search');
+    assert.ok(byClass(root, 'next2__progress')[0].children.includes(button)); // rides in the progress row: the card keeps its height
+    button.click();
+    assert.equal(location.hash, '#/cards/1');
+  });
+});
+
+test('home: no Open card when Next up has no card', async () => {
+  const ids = TOPICS.flatMap((t) => t.ids);
+  const solves = ids.slice(0, ids.indexOf(83)).map((id) => solveOn(id, 2026, 6, 9));
+  await setup(solves);
+  const { root } = mountHome();
+  assert.equal(homeNext().problem.id, 83);
+  assert.equal(hasCard(83), false);
+  assert.equal(openCardButton(root), null);
+  assert.ok(hasText(root, 'Next up'));
+  assert.ok(solvedButton(root)); // the rest of the card is untouched
+});
+
+test('home: the just-solved card has Open card for the problem you solved, and Undo and Next problem still work', async () => {
+  await setup();
+  await withLocation(async () => {
+    const { root } = mountHome();
+    await solveNow(root);
+    const card = byClass(root, 'next2')[0];
+    assert.ok(card.classList.contains('next2--done'));
+    const button = openCardButton(root);
+    assert.ok(button);
+    assert.equal(button.getAttribute('aria-label'), 'Open card for #1 Linear Search');
+    button.click();
+    assert.equal(location.hash, '#/cards/1');
+    assert.equal(actions.store.get().solves.length, 1); // opening the card did not undo the solve
+    assert.ok(buttonWithText(root, 'Undo'));
+    goNext(root);
+    assert.ok(hasText(root, 'Largest Element'));
+    assert.equal(openCardButton(root).getAttribute('aria-label'), 'Open card for #2 Largest Element');
+  });
+});
+
+test('home: Open card changes nothing: no solve, streak, XP, freeze or setting', async () => {
+  await setup([solveOn(1, 2026, 6, 10)]);
+  await withLocation(async () => {
+    const { root } = mountHome();
+    const before = actions.store.get();
+    const homeBefore = selectors.selectHome(before);
+    openCardButton(root).click();
+    const after = actions.store.get();
+    assert.equal(after.solves, before.solves);
+    assert.equal(after.settings, before.settings);
+    assert.deepEqual(selectors.selectHome(after), homeBefore); // streak, XP, freezes, daily goal, Next up: all of it
+    assert.ok(homeBefore.xp.total > 0 && homeBefore.solvedCount === 1, 'the comparison is not vacuous');
+    assert.deepEqual(fake.solves, [solveOn(1, 2026, 6, 10)]);
+  });
 });

@@ -1,0 +1,232 @@
+/* Cards tab: the revision cards (src/features/cards).
+   This file is imported at the VERY TOP of main.css, so main.css rules that come later win a tie.
+   New class names (cards-..., sheet__pinned) never clash. The two rules that must beat main.css
+   (the bottom navigation) use "#app" to be stronger. */
+
+/* ---------- bottom navigation: five tabs now (main.css still says four columns) ---------- */
+#app .nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#app .nav__item { min-width: 0; }
+#app .nav__icon { width: min(56px, 100%); }
+#app .nav__label { max-width: 100%; letter-spacing: 0.04em; white-space: nowrap; }
+@media (max-width: 380px) {
+  #app .nav__label { letter-spacing: 0.02em; }
+}
+
+/* ---------- the sheet's pinned slot (ui/sheet.js): fixed between the header and the scrolling body ---------- */
+.sheet__pinned {
+  flex: none; max-height: 36vh; max-height: 36dvh; overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 var(--space-lg) var(--space-md); display: grid; gap: var(--space-sm); align-content: start;
+  border-bottom: var(--border-w) solid var(--border);
+}
+
+/* ---------- the screen ---------- */
+.cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); align-content: start; padding-bottom: var(--space-sm); }
+.cards__top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); }
+.cards__title { font-size: var(--fs-display); line-height: var(--lh-display); }
+.cards__lang { flex: none; width: 210px; max-width: 62%; }
+.cards .seg { min-height: 40px; padding: 0 var(--space-sm); font-size: var(--fs-small); line-height: var(--lh-small); }
+.cards-search {
+  width: 100%; min-height: 48px; padding: 0 var(--space-lg); box-sizing: border-box;
+  background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-bold);
+  border: var(--border-w) solid var(--border); border-radius: var(--radius-lg);
+}
+.cards-search::placeholder { color: var(--muted); font-weight: var(--fw-regular); }
+.cards-search:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-color: var(--accent); }
+
+/* Topic chips: one row that scrolls sideways (never wraps). */
+.cards-chips { display: flex; gap: var(--space-sm); overflow-x: auto; padding: 2px 2px var(--space-xs); margin: 0 calc(-1 * var(--space-lg)); padding-inline: var(--space-lg); scrollbar-width: none; }
+.cards-chips::-webkit-scrollbar { display: none; }
+.cards-chip {
+  flex: none; min-height: 40px; padding: 0 var(--space-md); cursor: pointer; white-space: nowrap;
+  background: var(--bg); color: var(--muted); font: inherit; font-size: var(--fs-small); font-weight: var(--fw-heavy);
+  border: var(--border-w) solid var(--border); border-radius: var(--radius-pill); box-shadow: var(--elev-card);
+}
+.cards-chip:active { transform: translateY(var(--lip-xs)); box-shadow: var(--elev-card-down); }
+.cards-chip[disabled] { opacity: 0.45; cursor: default; }
+.cards-chip[disabled]:active { transform: none; box-shadow: var(--elev-card); }
+/* "Solved only": first in the row, a switch with a check. A thin line separates it from the chips that choose WHAT to show. */
+.cards-chip--solved { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.cards-chips__divider { flex: none; align-self: center; width: var(--border-w); height: 24px; margin-inline: var(--space-xs); background: var(--border); border-radius: var(--radius-pill); }
+.cards-chip:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.cards-chip.is-active { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); box-shadow: 0 var(--lip-xs) 0 var(--accent-edge); }
+
+/* ---------- the grid: one block per topic, in the topic's colour ---------- */
+.cards-group { --topic: var(--hue-green); --topic-edge: var(--hue-green-edge); --topic-fg: var(--hue-green-fg); display: grid; gap: var(--space-sm); }
+.cards-group--purple { --topic: var(--hue-purple); --topic-edge: var(--hue-purple-edge); --topic-fg: var(--hue-purple-fg); }
+.cards-group--teal   { --topic: var(--hue-teal);   --topic-edge: var(--hue-teal-edge);   --topic-fg: var(--hue-teal-fg); }
+.cards-group--pink   { --topic: var(--hue-pink);   --topic-edge: var(--hue-pink-edge);   --topic-fg: var(--hue-pink-fg); }
+.cards-group--blue   { --topic: var(--hue-blue);   --topic-edge: var(--hue-blue-edge);   --topic-fg: var(--hue-blue-fg); }
+.cards-groups { display: grid; gap: var(--space-xl); }
+.cards-group__head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md); background: var(--topic); color: var(--topic-fg);
+  border-radius: var(--radius-md); box-shadow: 0 var(--lip-sm) 0 var(--topic-edge);
+  font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-heavy);
+}
+.cards-group__name { min-width: 0; font-size: var(--fs-body); }
+.cards-group__count { flex: none; opacity: 0.85; }
+.cards-list { display: grid; gap: var(--space-sm); }
+.cards-tile {
+  display: flex; align-items: center; gap: var(--space-md); width: 100%; box-sizing: border-box; min-height: 64px;
+  padding: var(--space-sm) var(--space-md); cursor: pointer; text-align: left; font: inherit; color: var(--text);
+  background: var(--card); border: var(--border-w) solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--elev-card);
+}
+.cards-tile:active { transform: translateY(var(--lip-sm)); box-shadow: var(--elev-card-down); }
+.cards-tile:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.cards-tile__id {
+  flex: none; min-width: 44px; padding: var(--space-xs) var(--space-sm); text-align: center; box-sizing: border-box;
+  background: var(--topic); color: var(--topic-fg); border-radius: var(--radius-sm);
+  font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-heavy);
+}
+.cards-tile__text { min-width: 0; display: grid; gap: 2px; }
+/* Solved: a green check on the right. The pencil (when there is a note) sits right after it. */
+.cards-tile__solved {
+  flex: none; margin-left: auto; width: 24px; height: 24px; display: inline-grid; place-items: center; box-sizing: border-box;
+  background: var(--success); color: var(--on-accent); border-radius: var(--radius-pill);
+}
+.cards-tile__solved + .cards-tile__note { margin-left: 0; }
+.cards-tile__name { font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-heavy); overflow-wrap: anywhere; }
+.cards-tile__sub { font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-bold); color: var(--muted); overflow-wrap: anywhere; }
+
+/* Loading, error and "nothing found" */
+.cards-state { display: grid; gap: var(--space-md); justify-items: center; text-align: center; padding: var(--space-2xl) var(--space-lg); }
+.cards-state__title { font-size: var(--fs-heading); line-height: var(--lh-heading); font-weight: var(--fw-heavy); }
+.cards-state__text { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--muted); font-weight: var(--fw-bold); }
+
+/* ---------- the card sheet and the pattern sheet ---------- */
+.cards-prose { white-space: pre-line; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: var(--lh-body); }
+.cards-example {
+  white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--space-sm) var(--space-md);
+  background: var(--card); border: var(--border-w) solid var(--border); border-radius: var(--radius-md);
+  font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-bold);
+}
+.cards-pinned__label { font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-heavy); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.cards-pattern-btn { width: 100%; }
+.cards-aloud { padding: var(--space-sm) 0 var(--space-md); font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-heavy); color: var(--accent-ink); text-align: center; }
+
+.cards-layers { display: grid; gap: var(--space-md); padding-bottom: var(--space-md); }
+.cards-layer {
+  display: grid; gap: var(--space-sm); padding: var(--space-md) var(--space-lg); scroll-margin-top: var(--space-sm);
+  background: var(--card); border: var(--border-w) solid var(--border); border-left: 6px solid var(--topic);
+  border-radius: var(--radius-lg); box-shadow: var(--elev-card);
+}
+.cards-layer.is-new { animation: pop-in var(--dur-ui) var(--ease-out); }
+.cards-layer__title { font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-heavy); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.cards-layer--trap { border-left-color: var(--danger); }
+.cards-row { display: grid; gap: 2px; }
+.cards-row__label { font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-heavy); color: var(--accent-ink); }
+.cards-cost { display: flex; gap: var(--space-lg); flex-wrap: wrap; }
+.cards-langtrap { display: grid; gap: 2px; padding-top: var(--space-sm); border-top: var(--border-w) dashed var(--border); }
+.cards-langtrap__label { font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-heavy); color: var(--danger-edge); }
+.cards-steps { margin: 0; padding-left: var(--space-xl); display: grid; gap: var(--space-xs); font-size: var(--fs-body); line-height: var(--lh-body); }
+
+/* Code blocks scroll sideways and never wrap. // comments are dimmer. */
+.cards-code {
+  margin: 0; padding: var(--space-sm) var(--space-md); overflow-x: auto; max-width: 100%; box-sizing: border-box;
+  background: var(--bg); border: var(--border-w) solid var(--border); border-radius: var(--radius-md);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; color: var(--text);
+}
+.cards-code:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.cards-code__line { display: block; white-space: pre; min-height: 1.5em; }
+.cards-code__comment { color: var(--muted); }
+
+.cards-section { display: grid; gap: var(--space-sm); }
+.cards-section__title { font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-heavy); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.cards-members { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.cards-member { min-height: 40px; padding: 0 var(--space-md); }
+.cards-member--plain {
+  display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--space-md);
+  color: var(--muted); font-weight: var(--fw-heavy); font-size: var(--fs-small);
+  border: var(--border-w) dashed var(--border); border-radius: var(--radius-lg);
+}
+
+/* Card sheet footer: previous, the main reveal button, next. */
+.cards-footer { display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; gap: var(--space-sm); align-items: center; }
+.cards-footer .btn { min-width: 0; padding: 0 var(--space-sm); }
+.cards-footer .cards-step { padding: 0; font-size: var(--fs-heading); }
+.cards-footer .btn[disabled] { opacity: 0.4; }
+.cards-main { font-size: var(--fs-small); line-height: var(--lh-small); }
+
+/* ---------- notes: the pencil on a tile, and the note box inside the sheets ---------- */
+.cards-tile__note { flex: none; margin-left: auto; display: inline-grid; place-items: center; color: var(--accent-ink); }
+.cards-note { display: grid; gap: var(--space-sm); margin-bottom: var(--space-md); }
+.cards-note__add {
+  display: flex; align-items: center; justify-content: center; gap: var(--space-sm); width: 100%; min-height: 44px; box-sizing: border-box;
+  padding: 0 var(--space-md); cursor: pointer; background: transparent; color: var(--muted); font: inherit;
+  font-size: var(--fs-small); font-weight: var(--fw-heavy); border: var(--border-w) dashed var(--border); border-radius: var(--radius-lg);
+}
+.cards-note__add:active { background: var(--card); }
+.cards-note__add:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+/* A saved note: one box holding the "Note" row (opens and closes) and the note under it (a tap edits). */
+.cards-note__box {
+  background: var(--card); border: var(--border-w) solid var(--border); border-left: 6px solid var(--accent);
+  border-radius: var(--radius-lg); box-shadow: var(--elev-card); overflow: hidden;
+}
+.cards-note__toggle {
+  display: flex; align-items: center; gap: var(--space-sm); width: 100%; min-height: 44px; box-sizing: border-box;
+  padding: 0 var(--space-lg); cursor: pointer; text-align: left; font: inherit; color: var(--muted); background: transparent; border: 0;
+}
+.cards-note__toggle .icon { flex: none; transition: transform var(--dur-ui) var(--ease-standard); }
+.cards-note__box.is-open .cards-note__toggle .icon { transform: rotate(180deg); }
+/* Folded up: the row of the note has no height and is hidden (so it cannot be seen, read out or tabbed to). */
+.cards-note__panel {
+  display: grid; grid-template-rows: 0fr; visibility: hidden;
+  transition: grid-template-rows var(--dur-ui) var(--ease-standard), visibility 0s linear var(--dur-ui);
+}
+.cards-note__box.is-open .cards-note__panel {
+  grid-template-rows: 1fr; visibility: visible;
+  transition: grid-template-rows var(--dur-ui) var(--ease-standard);
+}
+.cards-note__clip { min-height: 0; overflow: hidden; }
+.cards-note__body {
+  display: block; width: 100%; min-height: 44px; box-sizing: border-box; padding: var(--space-md) var(--space-lg);
+  cursor: pointer; text-align: left; font: inherit; color: var(--text); background: transparent;
+  border: 0; border-top: var(--border-w) solid var(--border);
+}
+/* The box clips what sticks out, so these two focus rings are drawn inside. */
+.cards-note__toggle:focus-visible, .cards-note__body:focus-visible { outline: var(--focus-ring); outline-offset: -4px; border-radius: var(--radius-md); }
+@media (prefers-reduced-motion: reduce) {
+  .cards-note__toggle .icon, .cards-note__panel, .cards-note__box.is-open .cards-note__panel { transition: none; }
+}
+.cards-note__label { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-heavy); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.cards-note__text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: var(--lh-body); }
+.cards-note__head { display: flex; align-items: center; }
+.cards-note__input {
+  width: 100%; min-height: 112px; box-sizing: border-box; padding: var(--space-md); resize: vertical;
+  background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-body); line-height: var(--lh-body);
+  border: var(--border-w) solid var(--border); border-radius: var(--radius-lg);
+}
+.cards-note__input::placeholder { color: var(--muted); font-weight: var(--fw-regular); }
+.cards-note__input:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-color: var(--accent); }
+.cards-note__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); }
+.cards-note__meta { min-width: 0; display: flex; align-items: center; gap: var(--space-md); font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-bold); color: var(--muted); }
+.cards-note__status.is-good { color: var(--accent-ink); }
+.cards-note__status.is-bad { color: var(--danger-edge); }
+.cards-note__done { min-height: 40px; padding: 0 var(--space-lg); }
+
+/* ---------- "Open card" on other screens ---------- */
+/* Path sheet: the side column holds Open card (when the problem has a card) above Continue here. */
+.prow__side { flex: none; display: flex; flex-direction: column; gap: var(--space-xs); width: 76px; }
+.prow__side--card { width: 88px; }
+/* Open card looks like its neighbour Continue here (main.css .prow__go), with its own class so the two stay apart. */
+.prow__card {
+  flex: none; width: 76px; padding: var(--space-xs) var(--space-sm); cursor: pointer; text-align: center;
+  background: var(--card); color: var(--accent-ink); border: var(--border-w) solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: var(--elev-card); font: inherit;
+  font-size: var(--fs-micro); line-height: var(--lh-micro); font-weight: var(--fw-heavy); letter-spacing: 0.06em; text-transform: uppercase;
+}
+.prow__card:active { transform: translateY(var(--lip-sm)); box-shadow: var(--elev-card-down); }
+.prow__card:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.prow__side .prow__go, .prow__side .prow__card { width: 100%; flex: 1; min-height: 0; padding-inline: var(--space-xs); display: grid; place-items: center; }
+/* With two buttons stacked, each is tall enough for two short lines of text (Continue here wraps). */
+.prow__side--card .prow__go, .prow__side--card .prow__card { min-height: 36px; padding-block: 2px; line-height: 1.15; }
+
+/* Home: a small link at the end of the progress row. Its tap area is taller than it looks (padding and a matching negative
+   margin), so the row, and with it the whole Next up card, keeps exactly the height it had before. */
+.next2__card {
+  flex: none; margin: -10px -6px -10px 0; padding: 10px 6px; border: 0; background: none; cursor: pointer; white-space: nowrap;
+  color: var(--accent-ink); font: inherit; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: var(--fw-heavy);
+  letter-spacing: 0.06em; text-transform: uppercase;
+}
+.next2__card:active { opacity: 0.7; }
+.next2__card:focus-visible { outline: var(--focus-ring); border-radius: var(--radius-md); }

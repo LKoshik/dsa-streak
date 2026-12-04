@@ -58,7 +58,7 @@ afterEach(() => {
 
 test('settings is registered as the fourth screen', () => {
   assert.equal(settings.id, 'settings');
-  assert.equal(features[3], settings);
+  assert.equal(features[4], settings);
 });
 
 test('settings: new user sees goal 1, theme System, last backup Never and the Habit tip', async () => {
@@ -201,6 +201,32 @@ test('import: a good file asks first, and only replaces data after Replace', asy
   assert.ok(toastText().includes('Backup restored: 2 solved problems'));
   assert.ok(isActive(seg(root, 'Daily goal', 2)));
   assert.ok(isActive(seg(root, 'Theme', 'dark')));
+});
+
+test('import: restoring a file with notes says how many', async () => {
+  await setup();
+  const { root } = mountSettings();
+  const text = JSON.stringify(buildBackup({
+    solves: [{ problemId: 3, day: '2026-05-01', at: NOON(2026, 5, 1) }],
+    settings: { goalHistory: [{ from: '0000-01-01', goal: 1 }], theme: 'system', currentTopic: null, lastBackupAt: null },
+    notes: { 'c:3': { text: 'mine', updatedAt: NOON(2026, 5, 1) } },
+  }, NOON(2026, 5, 3)));
+  await pickFile(root, fakeFile(text));
+  button(root, 'Replace').click();
+  await tick();
+  assert.ok(toastText().includes('Restored 1 solve and 1 note.'), toastText());
+});
+
+test('import: restoring an old version 1 file keeps the old message', async () => {
+  await setup();
+  const { root } = mountSettings();
+  const data = JSON.parse(goodBackupText());
+  data.version = 1;
+  delete data.notes;
+  await pickFile(root, fakeFile(JSON.stringify(data)));
+  button(root, 'Replace').click();
+  await tick();
+  assert.ok(toastText().includes('Backup restored: 2 solved problems.'), toastText());
 });
 
 test('import: Cancel leaves everything as it was', async () => {
