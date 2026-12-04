@@ -873,6 +873,12 @@ test('styles: five tabs fit, and the rule that makes the bar five columns beats 
 const noteBox = () => byClass(sheetEl(), 'cards-note')[0];
 const noteInput = () => byClass(sheetEl(), 'cards-note__input')[0];
 const writeNote = (value) => { noteInput().value = value; noteInput().fire('input'); };
+const noteToggle = () => byClass(noteBox(), 'cards-note__toggle')[0];
+const noteText = () => byClass(noteBox(), 'cards-note__body')[0];
+const noteIsOpen = () => byClass(noteBox(), 'cards-note__box')[0].classList.contains('is-open');
+const closeSheet = () => byClass(sheetEl(), 'sheet__close')[0].click();
+// After a sheet is replaced or closed, the old one stays in the page while it slides out.
+const dropOldSheets = () => mock.timers.tick(300);
 const hasPencil = (root, id) => byClass(tileFor(root, id), 'cards-tile__note').length === 1;
 
 test('notes: a card sheet has a note bar, collapsed, above the layers; a pattern sheet has one too', async () => {
@@ -925,7 +931,8 @@ test('notes: an existing note shows on its tile at the start and in its sheet', 
   assert.equal(hasPencil(root, 26), false);
   tileFor(root, 21).click();
   assert.ok(hasText(noteBox(), 'mine'));
-  assert.equal(byClass(noteBox(), 'cards-note__view').length, 1);
+  assert.equal(noteIsOpen(), false, 'folded up');
+  assert.equal(noteToggle().getAttribute('aria-expanded'), 'false');
 });
 
 test('notes: revealing layers keeps the same note box and the text being typed', async () => {
@@ -983,7 +990,8 @@ test('notes: clearing a note takes the pencil off the tile', async () => {
   const { root, saves } = await mountCards({ notes: { 'c:21': { text: 'mine', updatedAt: 5 } } });
   assert.equal(hasPencil(root, 21), true);
   tileFor(root, 21).click();
-  byClass(noteBox(), 'cards-note__view')[0].click();
+  noteToggle().click();
+  noteText().click();
   writeNote('');
   byClass(noteBox(), 'cards-note__done')[0].click();
   await settle();
@@ -1007,3 +1015,76 @@ test('notes: the screen never reads the check remark and a note is never put in 
   assert.equal(sheetEl().findAll((e) => e.tagName === 'script').length, 0);
   assert.ok(hasText(noteBox(), '<script>alert(1)</script>'));
 });
+
+test('notes: opening and closing a saved note writes nothing', async () => {
+  setup();
+  const { root, saves, store } = await mountCards({ notes: { 'c:21': { text: 'mine', updatedAt: 5 } } });
+  const before = store.get().notes;
+  tileFor(root, 21).click();
+  noteToggle().click();
+  assert.equal(noteIsOpen(), true);
+  noteToggle().click();
+  noteToggle().click();
+  closeSheet();
+  mock.timers.tick(2000);
+  await settle();
+  assert.deepEqual(saves, []);
+  assert.equal(store.get().notes, before);
+});
+
+test('notes: a saved note starts folded up again on another card, and when the sheet is opened again', async () => {
+  setup();
+  const { root } = await mountCards({ notes: { 'c:21': { text: 'first', updatedAt: 1 }, 'c:26': { text: 'second', updatedAt: 1 } } });
+  tileFor(root, 21).click();
+  noteToggle().click();
+  stepButton('Next card').click();
+  assert.ok(hasText(noteBox(), 'second'));
+  assert.equal(noteIsOpen(), false);
+  noteToggle().click();
+  closeSheet();
+  dropOldSheets();
+  tileFor(root, 26).click();
+  assert.equal(noteIsOpen(), false);
+});
+
+test('notes: an open note stays open while the answer is revealed', async () => {
+  setup();
+  const { root } = await mountCards({ notes: { 'c:21': { text: 'mine', updatedAt: 1 } } });
+  tileFor(root, 21).click();
+  noteToggle().click();
+  mainButton().click();
+  assert.equal(noteIsOpen(), true);
+});
+
+// Regression: when one sheet replaced another, the old sheet's onClose dropped the NEW note box. The next reveal then
+// built a second box from the stored text, which could look empty right after typing and overwrite the note.
+const replacingMoves = {
+  'Next into a card of another topic colour': async (root) => {
+    tileFor(root, 26).click();
+    stepButton('Next card').click();
+  },
+  '"Pattern first" and back to a card': async (root) => {
+    tileFor(root, 21).click();
+    byClass(sheetEl(), 'cards-pattern-btn')[0].click();
+    dropOldSheets();
+    byClass(sheetEl(), 'cards-member')[0].click();
+  },
+};
+for (const [name, move] of Object.entries(replacingMoves)) {
+  test(`notes: the note box survives a reveal after ${name}`, async () => {
+    setup();
+    const { root, saves } = await mountCards();
+    await move(root);
+    dropOldSheets();
+    byClass(noteBox(), 'cards-note__add')[0].click();
+    writeNote('typed in the new sheet');
+    const box = noteBox();
+    mainButton().click();
+    assert.equal(noteBox(), box, 'the very same box');
+    assert.equal(noteInput().value, 'typed in the new sheet');
+    closeSheet();
+    await settle();
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0][1], 'typed in the new sheet');
+  });
+}

@@ -3,8 +3,10 @@
 //   sheetBody.append(note.el);   note.destroy();   // destroy() saves anything still waiting, then stops listening
 // What it looks like:
 //   no note      -> a small "Add a note" bar
-//   has a note   -> the note, a few lines of it; tap to edit
-//   editing      -> a text box, a status ("Saving...", "Saved") and a Done button
+//   has a note   -> folded up: a "Note" row with an arrow. The row opens and closes it. Open, the whole note shows,
+//                   and a tap on the note text edits it. A new box (a new sheet, another card) always starts folded up.
+//   editing      -> a text box, a status ("Saving...", "Saved") and a Done button; Done goes back to the open note
+// Opening and closing the note never saves or changes anything.
 // When it saves: about a second after you stop typing, when the box loses focus, on Done, when the sheet
 // closes or moves to another card (destroy), and when the phone hides the app (so switching apps cannot lose text).
 // Saves go one after the other, so the last thing typed is always the last thing saved.
@@ -16,10 +18,15 @@ import { MAX_NOTE_CHARS } from '../../core/notes.js';
 export const SAVE_DELAY_MS = 900;
 const COUNTER_FROM = Math.floor(MAX_NOTE_CHARS * 0.9);
 
+let boxes = 0;   // gives every note box its own id, for aria-controls
+
 export function createNoteEditor({ key, text = '', save, delay = SAVE_DELAY_MS }) {
   let current = typeof text === 'string' ? text : '';   // what the box holds right now
   let savedText = current;                               // what the database last said yes to
   let editing = false;
+  let expanded = false;                                  // is a saved note open? (always folded up at the start)
+  boxes += 1;
+  const panelId = `cards-note-panel-${boxes}`;
   let timer = null;
   let chain = Promise.resolve();
   let status = 'idle';                                   // 'idle' | 'pending' | 'saved' | 'error' | 'long'
@@ -102,12 +109,32 @@ export function createNoteEditor({ key, text = '', save, delay = SAVE_DELAY_MS }
       setStatus(status);
       updateCounter();
     } else if (hasText()) {
-      root.replaceChildren(h('button', { type: 'button', class: 'cards-note__view', 'aria-label': 'Edit your note', onclick: edit },
-        h('span', { class: 'cards-note__label' }, icon('pencil', 14), 'Your note'),
-        h('span', { class: 'cards-note__text' }, current)));
+      root.replaceChildren(noteView());
     } else {
       root.replaceChildren(h('button', { type: 'button', class: 'cards-note__add', onclick: edit }, icon('pencil', 16), 'Add a note'));
     }
+  }
+
+  // A saved note: the "Note" row, and under it the note itself. The note is hidden by CSS while folded up.
+  // Opening and closing only flips a class on the same elements, so the motion can run and nothing is redrawn or saved.
+  function noteView() {
+    const toggle = h('button', {
+      type: 'button', class: 'cards-note__toggle', 'aria-expanded': String(expanded), 'aria-controls': panelId,
+      onclick: () => {
+        expanded = !expanded;
+        toggle.setAttribute('aria-expanded', String(expanded));
+        box.classList.toggle('is-open', expanded);
+      },
+    }, h('span', { class: 'cards-note__label' }, 'Note'), icon('chevron-down', 20));
+    // The note text is itself the way to edit it. The hidden words tell a screen reader what a press does,
+    // without replacing the note text it reads out (an aria-label would do that).
+    const panel = h('div', { class: 'cards-note__panel', id: panelId },
+      h('div', { class: 'cards-note__clip' },
+        h('button', { type: 'button', class: 'cards-note__body', onclick: edit },
+          h('span', { class: 'cards-note__text' }, current),
+          h('span', { class: 'sr-only' }, ' Edit note'))));
+    const box = h('div', { class: `cards-note__box${expanded ? ' is-open' : ''}` }, toggle, panel);
+    return box;
   }
 
   function updateCounter() {
@@ -132,6 +159,7 @@ export function createNoteEditor({ key, text = '', save, delay = SAVE_DELAY_MS }
   function done() {
     flush();
     editing = false;
+    expanded = true;       // show what was just written
     setStatus('idle');
     draw();
   }
@@ -156,5 +184,5 @@ export function createNoteEditor({ key, text = '', save, delay = SAVE_DELAY_MS }
   }
 
   draw();
-  return { key, el: root, flush, destroy, getText: () => current, isEditing: () => editing };
+  return { key, el: root, flush, destroy, getText: () => current, isEditing: () => editing, isExpanded: () => expanded };
 }

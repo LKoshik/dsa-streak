@@ -10,6 +10,7 @@ const ICONS = {
   check: { fill: 'none', strokeWidth: 3, body: '<path d="M5 12.5 10 17.5 19 7"/>' },
   backup: { fill: 'none', strokeWidth: 2, body: '<path d="M12 4v10"/><path d="M8 10.5 12 14.5 16 10.5"/><path d="M5 15v2.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V15"/>' },
   'arrow-right': { fill: 'none', strokeWidth: 2, body: '<path d="M5 12h14M13 6l6 6-6 6"/>' },
+  'chevron-down': { fill: 'none', strokeWidth: 2.5, body: '<path d="M6 9.5 12 15.5 18 9.5"/>' },
   goal: { fill: 'none', strokeWidth: 2, body: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>' },
   home: { fill: 'none', strokeWidth: 2, body: '<path d="M4 11.2 12 4.5l8 6.7"/><path d="M6 9.5V19a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V9.5"/><path d="M10 20.5v-4.2a2 2 0 0 1 4 0v4.2"/>' },
   path: { fill: 'none', strokeWidth: 2, body: '<circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><path d="M8 18.5h6.25a3.25 3.25 0 0 0 0-6.5h-4.5a3.25 3.25 0 0 1 0-6.5H16"/>' },

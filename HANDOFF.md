@@ -249,3 +249,23 @@ Branch `feature/revision-cards`. Phases A-D (card data pipeline, notes storage +
 2. Settings' restore message should mention notes (`importBackup` already returns `noteCount`). Needs your wording.
 3. Android Back does not close a card or pattern sheet (reported by you; not changed here). Closing a sheet with Back would need the sheet to take part in browser history, which means touching `ui/sheet.js`, and so every screen that opens a sheet (Home, Path, Stats, Settings, Cards).
 
+## Note redesign, three small fixes, and a note bug (December 2026)
+Branch `feature/revision-cards`. The three "open decisions" above are now decided and built.
+
+- **Saved note** (`features/cards/note-editor.js`): folded up by default, only "Note" and a `chevron-down` icon (turned over
+  when open). The row toggles (`aria-expanded`); opening and closing only flips the class `is-open`, nothing is redrawn or
+  saved. Open, the whole note shows (no line clamp) and a tap on the text edits. Done comes back open. A new box (new sheet,
+  other card) starts folded up. The "Add a note" bar, the editing view and the autosave timing are unchanged.
+- **Bug fixed (was in the cards work):** when one Cards sheet replaced another (Next into another topic colour, "Pattern
+  first", a pattern's member button), the old sheet's `onClose` dropped the NEW note box. The next reveal built a second box
+  from the store, which could show "Add a note" right after typing, and typing there overwrote the saved note.
+  `showSheet` now forgets the old sheet before it opens the new one. Regression tests in `tests/cards-dom.test.js`.
+- **Backup reminder:** `needsBackupReminder(solves, lastBackupAt, today, notes)`. Never backed up: counted from the oldest
+  solve or note. A note only keeps `updatedAt`, so editing the oldest note moves its date; nothing new is stored.
+- **Restore message:** `restoredMessage` in `features/settings/model.js`. With notes: "Restored 120 solves and 14 notes.";
+  without: the older "Backup restored: 120 solved problems."
+- **Back closes sheets** (`ui/sheet.js`): an open sheet owns one history entry with the same address. Back pops it and the
+  sheet closes; X, background, Escape, swipe and `close()` remove it with `history.back()`. A sheet that replaces another
+  takes over the entry. An entry left behind by "Open card" inside a Path sheet is stepped over when Back reaches it. The
+  router is unchanged. `followDeepLink` now tidies the address BEFORE opening the sheet.
+- Known edge: if the page is reloaded while a sheet is open, the first Back afterwards shows the screen that had the sheet.

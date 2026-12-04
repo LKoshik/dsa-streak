@@ -358,11 +358,13 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
       const link = pendingLink;
       if (!link) return;
       pendingLink = null;
-      if (link.kind === 'card') openCard(link.id);
-      else openPattern(link.id);
+      // Tidy the address FIRST: the sheet adds its own history entry on top (see ui/sheet.js), so Back from it
+      // closes the sheet and stays on plain #/cards.
       if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
         history.replaceState(null, '', '#/cards');
       }
+      if (link.kind === 'card') openCard(link.id);
+      else openPattern(link.id);
     }
 
     // ---------- the sheet ----------
@@ -374,9 +376,12 @@ export function createCardsFeature({ loadDeck = loadRealDeck } = {}) {
         view = nextView;
         return;
       }
+      // Forget the old sheet BEFORE opening the new one. Opening closes the old one, which calls its onClose; that
+      // must not drop the note box, because by now it is the new one, already built into `parts`.
+      sheet = null;
+      view = null;
       const created = openSheet({
         ...parts, hue: nextView.hue,
-        // Opening a new sheet closes the old one, which calls its onClose: only forget what is really gone.
         onClose: () => { if (sheet === created) { sheet = null; view = null; dropNote(); } },
       });
       sheet = created;

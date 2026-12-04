@@ -54,6 +54,8 @@ The **Cards** tab (third of the five tabs) holds a short revision card for most 
 by name, number or topic, and tap a tile to open its card. A card shows the question first, and you reveal
 it one layer at a time (clue, idea, trap, then a walk-through, when the card has them). Every card and
 pattern also has a **note box** that saves as you type; a small pencil on a tile means there is a note.
+A saved note starts folded up: tap the **Note** row to read it, tap the text to edit it. Android's Back button
+closes an open card (or any other sheet) and stays on the same screen.
 
 - **Open card** buttons: on every problem in a Path section sheet, and on Home's Next up and just-solved
   card. They show only when the problem has a card, and they only open the Cards tab. Links work too:
@@ -129,7 +131,8 @@ So export a backup regularly:
   have no notes, so the notes already on the phone are kept. The card language and the sound setting belong
   to one phone and are not in the file.
 
-The app reminds you when your last backup is 14 days old or more.
+The app reminds you when your last backup is 14 days old or more. If you never made one, it counts from your
+oldest solve or oldest note (a note counts from the day you last changed it).
 
 ## Folder map
 

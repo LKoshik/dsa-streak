@@ -259,15 +259,18 @@ export function backupToState(backup) {
 }
 
 // Should Home nudge you to back up? (Brief D9)
-// 14 or more days since the last backup. Never backed up: counted from the oldest solve.
-// No solves and no backup: nothing to protect, so no reminder.
-// `effectiveToday` is a day text; `lastBackupAt` is a time in milliseconds or null.
-export function needsBackupReminder(solves, lastBackupAt, effectiveToday) {
+// 14 or more days since the last backup. Never backed up: counted from the oldest solve or the oldest note,
+// whichever is older. A note counts from the day it was last saved (updatedAt is the only time it keeps).
+// No solves, no notes and no backup: nothing to protect, so no reminder.
+// `effectiveToday` is a day text; `lastBackupAt` is a time in milliseconds or null;
+// `notes` is the app's notes object ({ 'c:21': { text, updatedAt } }).
+export function needsBackupReminder(solves, lastBackupAt, effectiveToday, notes = {}) {
   let reference = null;
   if (typeof lastBackupAt === 'number') {
     reference = toDayString(new Date(lastBackupAt));
   } else {
-    for (const s of solves) if (reference === null || s.day < reference) reference = s.day;
+    const days = [...solves.map((s) => s.day), ...Object.values(notes).map((n) => toDayString(new Date(n.updatedAt)))];
+    for (const day of days) if (reference === null || day < reference) reference = day;
   }
   if (reference === null || reference > effectiveToday) return false;
   return eachDay(reference, effectiveToday).length - 1 >= BACKUP_REMINDER_DAYS;

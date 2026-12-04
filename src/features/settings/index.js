@@ -5,7 +5,7 @@ import { showToast } from '../../ui/toast.js';
 import { downloadText } from '../../ui/download.js';
 import { unlockAudio, playSound } from '../../ui/sound.js';
 import { parseBackup } from '../../core/backup.js';
-import { GOAL_OPTIONS, THEME_OPTIONS, MAX_BACKUP_BYTES, formatBackupDate, limitErrors, solvedWords } from './model.js';
+import { GOAL_OPTIONS, THEME_OPTIONS, MAX_BACKUP_BYTES, formatBackupDate, limitErrors, solvedWords, restoredMessage } from './model.js';
 
 function mount(root, ctx) {
   const { store, actions, selectors } = ctx;
@@ -133,7 +133,7 @@ function mount(root, ctx) {
     if (result.ok) {
       pending = null;
       importErrors = null;
-      showToast({ message: `Backup restored: ${solvedWords(result.solveCount)}.`, variant: 'reward' });
+      showToast({ message: restoredMessage(result.solveCount, result.noteCount), variant: 'reward' });
     } else {
       pending = null;
       importErrors = result.errors;

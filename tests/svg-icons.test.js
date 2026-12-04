@@ -37,7 +37,7 @@ test('svgFromString: refuses markup that is not one complete element', () => {
 test('icons: every name makes a 24-grid svg of the asked size that takes the text colour', () => {
   start();
   assert.deepEqual([...ICON_NAMES].sort(), [
-    'arrow-right', 'backup', 'calendar', 'cards', 'check', 'flame', 'goal', 'home', 'path', 'pencil', 'settings', 'snowflake', 'stats', 'trophy', 'xp',
+    'arrow-right', 'backup', 'calendar', 'cards', 'check', 'chevron-down', 'flame', 'goal', 'home', 'path', 'pencil', 'settings', 'snowflake', 'stats', 'trophy', 'xp',
   ]);
   for (const name of ICON_NAMES) {
     const el = icon(name, 18);

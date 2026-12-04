@@ -90,7 +90,7 @@ export function selectHome(state) {
     xp: xpSummary(state),
     solvedCount: countSolved(solvedIds),
     total: TOTAL,
-    backupReminder: needsBackupReminder(state.solves, state.settings.lastBackupAt, effectiveToday),
+    backupReminder: needsBackupReminder(state.solves, state.settings.lastBackupAt, effectiveToday, state.notes),
     week: lastSevenDays(effectiveToday, streakInfo.statusByDay),
   };
 }

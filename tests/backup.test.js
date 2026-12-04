@@ -314,6 +314,31 @@ test('needsBackupReminder: a backup or solve dated after today does not trigger 
   assert.equal(needsBackupReminder([{ problemId: 1, day: day(30), at: 1 }], null, day(10)), false);
 });
 
+const noteOn = (n, key = 'c:1') => ({ [key]: { text: 'x', updatedAt: noon(n) } });
+
+test('needsBackupReminder: notes alone are reminded after 14 days (not 13)', () => {
+  assert.equal(needsBackupReminder([], null, day(14), noteOn(0)), true);
+  assert.equal(needsBackupReminder([], null, day(13), noteOn(0)), false);
+});
+
+test('needsBackupReminder: counts from the oldest solve or the oldest note, whichever is older', () => {
+  const lateSolve = [{ problemId: 1, day: day(10), at: 1 }];
+  assert.equal(needsBackupReminder(lateSolve, null, day(14), noteOn(0)), true, 'the note is older');
+  assert.equal(needsBackupReminder(oneSolve, null, day(14), noteOn(10)), true, 'the solve is older');
+  assert.equal(needsBackupReminder(lateSolve, null, day(14), noteOn(5)), false, 'neither is 14 days old');
+  const two = { ...noteOn(10), ...noteOn(0, 't:T4') };
+  assert.equal(needsBackupReminder([], null, day(14), two), true, 'the oldest of several notes');
+});
+
+test('needsBackupReminder: after a backup, old notes do not matter', () => {
+  assert.equal(needsBackupReminder([], noon(20), day(33), noteOn(0)), false);
+  assert.equal(needsBackupReminder([], noon(20), day(34), noteOn(0)), true);
+});
+
+test('needsBackupReminder: a note dated after today does not trigger it', () => {
+  assert.equal(needsBackupReminder([], null, day(10), noteOn(30)), false);
+});
+
 // ---------- notes and version 2 ----------
 
 const NOTES = () => ({

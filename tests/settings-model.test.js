@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatBackupDate, limitErrors, solvedWords, GOAL_OPTIONS, THEME_OPTIONS } from '../src/features/settings/model.js';
+import { formatBackupDate, limitErrors, solvedWords, restoredMessage, GOAL_OPTIONS, THEME_OPTIONS } from '../src/features/settings/model.js';
 
 test('formatBackupDate: never, or day month year in the phone\'s local day', () => {
   assert.equal(formatBackupDate(null), 'Never');
@@ -28,4 +28,15 @@ test('solvedWords and the option lists', () => {
   assert.equal(solvedWords(405), '405 solved problems');
   assert.deepEqual(GOAL_OPTIONS, [1, 2, 3]);
   assert.deepEqual(THEME_OPTIONS.map((o) => o.value), ['system', 'light', 'dark']);
+});
+
+test('restoredMessage: mentions notes, with singular and plural', () => {
+  assert.equal(restoredMessage(120, 14), 'Restored 120 solves and 14 notes.');
+  assert.equal(restoredMessage(1, 1), 'Restored 1 solve and 1 note.');
+  assert.equal(restoredMessage(0, 2), 'Restored 0 solves and 2 notes.');
+});
+
+test('restoredMessage: a file with no notes keeps the older message', () => {
+  assert.equal(restoredMessage(120, 0), 'Backup restored: 120 solved problems.');
+  assert.equal(restoredMessage(1, 0), 'Backup restored: 1 solved problem.');
 });

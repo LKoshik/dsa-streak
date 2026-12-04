@@ -5,7 +5,11 @@
 //            and stays put while the body scrolls. Without it the sheet is built exactly as before.
 //   sheet.update({ title, body, pinned, ... })  // redraw parts; the body keeps its scroll position
 //   sheet.close();  sheet.isOpen();
-// Closes with the X button, a tap on the dark background, the Escape key, or a swipe down.
+// Closes with the X button, a tap on the dark background, the Escape key, a swipe down, or Back (Android's Back button
+// and the browser's). Back closes the sheet and stays on the same screen.
+// How Back works: an open sheet owns ONE history entry with the SAME address, so the router sees no change. Back
+// removes that entry and the sheet closes. Closing the sheet any other way removes the entry itself, so nothing
+// is left behind. A sheet that replaces another one takes over its entry.
 // Only one sheet is open at a time. Toasts move to the top while a sheet is open (CSS: .has-sheet).
 import { h } from './dom.js';
 
@@ -15,13 +19,66 @@ const SWIPE_CLOSE_PX = 90;
 let active = null;
 let counter = 0;
 
+// ---------- the history entry that lets Back close the sheet ----------
+
+const MARK = 'dsaSheet';       // in history.state: "this entry belongs to a sheet"
+let steppingBack = false;      // we called history.back() ourselves and the browser has not got there yet
+let watchedWindow = null;
+
+function hasHistory() {
+  return typeof history !== 'undefined' && typeof history.pushState === 'function' && typeof history.back === 'function'
+    && typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+}
+
+const isSheetState = (state) => Boolean(state && state[MARK]);
+
+function addEntry() {
+  if (!isSheetState(history.state)) history.pushState({ [MARK]: true }, '');
+}
+
+function stepBack() {
+  steppingBack = true;
+  history.back();
+}
+
+function onPopState(event) {
+  if (steppingBack) {
+    // Our own history.back() has arrived. A sheet opened in the meantime still needs its entry.
+    steppingBack = false;
+    if (active) addEntry();
+  } else if (isSheetState(event.state)) {
+    // Landed on the entry of a sheet that is long gone (the app moved to another screen from inside it,
+    // like "Open card" on the Path). Step over it, so this Back does not seem to do nothing.
+    if (!active) stepBack();
+  } else if (active) {
+    active.close();            // Back: the sheet's entry is already gone, so close() has nothing to remove
+  }
+}
+
+// Called when a sheet opens. While our own history.back() is on its way, the entry is added when it arrives.
+function claimEntry() {
+  if (!hasHistory()) return;
+  if (watchedWindow !== window) {
+    watchedWindow = window;
+    steppingBack = false;
+    window.addEventListener('popstate', onPopState);
+  }
+  if (!steppingBack) addEntry();
+}
+
+// Called when a sheet is closed by anything but a replacing sheet. Only removes an entry we are really standing on.
+function releaseEntry() {
+  if (!hasHistory() || steppingBack) return;
+  if (isSheetState(history.state)) stepBack();
+}
+
 function asList(value) {
   if (value === null || value === undefined || value === false) return [];
   return Array.isArray(value) ? value : [value];
 }
 
 export function openSheet({ label = '', title = '', subtitle = '', progress = null, body = null, footer = null, pinned = null, hue = null, onClose = null } = {}) {
-  if (active) active.close();
+  if (active) active.replace();
   counter += 1;
   const titleId = `sheet-title-${counter}`;
   let open = true;
@@ -94,7 +151,8 @@ export function openSheet({ label = '', title = '', subtitle = '', progress = nu
     if (event && event.key === 'Escape') close();
   }
 
-  function close() {
+  // keepEntry: another sheet is taking this one's place, and its history entry with it.
+  function close({ keepEntry = false } = {}) {
     if (!open) return;
     open = false;
     if (active === controller) active = null;
@@ -102,6 +160,7 @@ export function openSheet({ label = '', title = '', subtitle = '', progress = nu
     document.body.classList.remove('has-sheet');
     layer.classList.add('is-leaving');
     setTimeout(() => layer.remove(), CLOSE_MS);
+    if (!keepEntry) releaseEntry();
     if (onClose) onClose();
   }
 
@@ -140,7 +199,7 @@ export function openSheet({ label = '', title = '', subtitle = '', progress = nu
   grab.addEventListener('pointerup', endDrag);
   grab.addEventListener('pointercancel', endDrag);
 
-  const controller = { el: layer, update, close, isOpen: () => open };
+  const controller = { el: layer, update, close: () => close(), replace: () => close({ keepEntry: true }), isOpen: () => open };
 
   update({ label, title, subtitle, progress, body, footer, pinned });
   document.body.append(layer);
@@ -148,5 +207,6 @@ export function openSheet({ label = '', title = '', subtitle = '', progress = nu
   if (typeof document.addEventListener === 'function') document.addEventListener('keydown', onKeydown);
   if (typeof closeBtn.focus === 'function') closeBtn.focus({ preventScroll: true });
   active = controller;
+  claimEntry();
   return controller;
 }

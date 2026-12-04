@@ -156,17 +156,40 @@
   font-size: var(--fs-small); font-weight: var(--fw-heavy); border: var(--border-w) dashed var(--border); border-radius: var(--radius-lg);
 }
 .cards-note__add:active { background: var(--card); }
-.cards-note__add:focus-visible, .cards-note__view:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
-.cards-note__view {
-  display: grid; gap: var(--space-xs); width: 100%; box-sizing: border-box; padding: var(--space-md) var(--space-lg); cursor: pointer;
-  text-align: left; font: inherit; color: var(--text); background: var(--card);
-  border: var(--border-w) solid var(--border); border-left: 6px solid var(--accent); border-radius: var(--radius-lg); box-shadow: var(--elev-card);
+.cards-note__add:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+/* A saved note: one box holding the "Note" row (opens and closes) and the note under it (a tap edits). */
+.cards-note__box {
+  background: var(--card); border: var(--border-w) solid var(--border); border-left: 6px solid var(--accent);
+  border-radius: var(--radius-lg); box-shadow: var(--elev-card); overflow: hidden;
+}
+.cards-note__toggle {
+  display: flex; align-items: center; gap: var(--space-sm); width: 100%; min-height: 44px; box-sizing: border-box;
+  padding: 0 var(--space-lg); cursor: pointer; text-align: left; font: inherit; color: var(--muted); background: transparent; border: 0;
+}
+.cards-note__toggle .icon { flex: none; transition: transform var(--dur-ui) var(--ease-standard); }
+.cards-note__box.is-open .cards-note__toggle .icon { transform: rotate(180deg); }
+/* Folded up: the row of the note has no height and is hidden (so it cannot be seen, read out or tabbed to). */
+.cards-note__panel {
+  display: grid; grid-template-rows: 0fr; visibility: hidden;
+  transition: grid-template-rows var(--dur-ui) var(--ease-standard), visibility 0s linear var(--dur-ui);
+}
+.cards-note__box.is-open .cards-note__panel {
+  grid-template-rows: 1fr; visibility: visible;
+  transition: grid-template-rows var(--dur-ui) var(--ease-standard);
+}
+.cards-note__clip { min-height: 0; overflow: hidden; }
+.cards-note__body {
+  display: block; width: 100%; min-height: 44px; box-sizing: border-box; padding: var(--space-md) var(--space-lg);
+  cursor: pointer; text-align: left; font: inherit; color: var(--text); background: transparent;
+  border: 0; border-top: var(--border-w) solid var(--border);
+}
+/* The box clips what sticks out, so these two focus rings are drawn inside. */
+.cards-note__toggle:focus-visible, .cards-note__body:focus-visible { outline: var(--focus-ring); outline-offset: -4px; border-radius: var(--radius-md); }
+@media (prefers-reduced-motion: reduce) {
+  .cards-note__toggle .icon, .cards-note__panel, .cards-note__box.is-open .cards-note__panel { transition: none; }
 }
 .cards-note__label { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-heavy); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.cards-note__text {
-  white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: var(--lh-body);
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
-}
+.cards-note__text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: var(--lh-body); }
 .cards-note__head { display: flex; align-items: center; }
 .cards-note__input {
   width: 100%; min-height: 112px; box-sizing: border-box; padding: var(--space-md); resize: vertical;
