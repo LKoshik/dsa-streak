@@ -691,16 +691,32 @@ html, body { overflow: hidden; overscroll-behavior: none; }
 .sheet__done .icon, .sheet__note .icon { color: var(--success); }
 
 .plist { display: grid; gap: var(--space-sm); }
-.prow-item { display: flex; align-items: stretch; gap: var(--space-sm); }
+/* One problem = the row line (the checkbox row + its "more" button) and, only while it is open, the strip under it. */
+.prow-item { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+.prow-line { position: relative; display: flex; width: 100%; }
 .prow-item .prow { flex: 1; min-width: 0; width: auto; }
-.prow__go {
-  flex: none; width: 76px; padding: var(--space-xs) var(--space-sm); cursor: pointer; text-align: center;
-  background: var(--card); color: var(--accent); border: var(--border-w) solid var(--border); border-radius: var(--radius-lg);
-  box-shadow: var(--elev-card);
-  font-size: var(--fs-micro); line-height: var(--lh-micro); font-weight: var(--fw-heavy); letter-spacing: 0.06em; text-transform: uppercase;
+.prow.has-more { padding-right: 52px; }
+/* The "more" button sits inside the right edge of the row (a sibling of the row button, never inside it). */
+.prow__more {
+  position: absolute; right: 0; top: 0; bottom: 0; width: 48px; padding: 0; cursor: pointer;
+  display: grid; place-items: center; background: transparent; border: 0; color: var(--muted);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
 }
-.prow__go:active { transform: translateY(var(--lip-sm)); box-shadow: var(--elev-card-down); }
-.prow__go:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.prow__more.is-open { color: var(--accent-ink); }
+.prow__more.is-open .icon--more-actions rect { fill: currentColor; }
+.prow__more:active .icon { opacity: 0.6; }
+.prow__more:focus-visible { outline: var(--focus-ring); outline-offset: -3px; }
+/* The strip: Open card and Continue here side by side, in the page only while it is open. */
+.prow__actions { display: flex; gap: var(--space-sm); margin: var(--space-sm) var(--space-sm) var(--space-xs); scroll-margin-bottom: var(--space-md); }
+.prow__go, .prow__card {
+  flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 var(--space-sm); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs);
+  background: var(--card); color: var(--accent-ink); border: var(--border-w) solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: var(--elev-card); font: inherit; font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-heavy);
+}
+.prow__go .icon, .prow__card .icon { flex: none; }
+.prow__go:active, .prow__card:active { transform: translateY(var(--lip-sm)); box-shadow: var(--elev-card-down); }
+.prow__go:focus-visible, .prow__card:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 .prow {
   position: relative; width: 100%; min-height: 56px; padding: var(--space-sm) var(--space-md); text-align: left; cursor: pointer;
   display: flex; align-items: center; gap: var(--space-md);
@@ -716,7 +732,7 @@ html, body { overflow: hidden; overscroll-behavior: none; }
 .prow.is-solved .prow__box { background: var(--success); border-color: var(--success-edge); }
 .prow.is-confirming { border-color: var(--danger); box-shadow: 0 var(--lip-sm) 0 var(--danger-edge); }
 .prow__main { min-width: 0; flex: 1; display: grid; gap: var(--space-xs); }
-.prow__title { font-weight: var(--fw-heavy); font-size: var(--fs-body); line-height: var(--lh-body); }
+.prow__title { font-weight: var(--fw-heavy); font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
 .prow.is-solved .prow__title { color: var(--muted); }
 .prow__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-bold); color: var(--muted); }
 .prow__next {
@@ -732,6 +748,7 @@ html, body { overflow: hidden; overscroll-behavior: none; }
   position: absolute; right: var(--space-md); top: 6px; font-size: var(--fs-small); font-weight: var(--fw-heavy); color: var(--reward);
   text-shadow: 0 1px 0 var(--text-shadow); pointer-events: none; animation: xp-pop-up var(--dur-milestone) var(--ease-out) forwards;
 }
+.prow.has-more .xp-pop { right: 56px; } /* left of the more button */
 
 .confirm { display: grid; gap: var(--space-xs); }
 .confirm__text { font-weight: var(--fw-heavy); font-size: var(--fs-body); line-height: var(--lh-body); }

@@ -1,7 +1,8 @@
 // Path screen: 18 sticky topic banners (5 colours, repeating), and under each one the subsections
 // as winding zig-zag nodes (done / in progress / current / upcoming).
-// Tap a node: a bottom sheet lists that subsection's problems as checkboxes. "Continue here" is on the node and on every
-// problem (it moves Next up there, and brings a skipped problem back). Skipped problems carry a "Skipped" tag.
+// Tap a node: a bottom sheet lists that subsection's problems as checkboxes. "Continue here" is on the node and, behind a small
+// "more" button, on every problem (it moves Next up there, and brings a skipped problem back). The same button opens "Open card".
+// Skipped problems carry a "Skipped" tag.
 // No links anywhere. The router resets the screen's class to "view", so this screen
 // adds its own classes and scrolls its own inner box (.path).
 import { h } from '../../ui/dom.js';
@@ -32,6 +33,7 @@ function mount(root, ctx) {
   let sheet = null;
   let openKey = null;       // which node's sheet is open
   let confirmId = null;     // problem waiting for "uncheck?" confirmation
+  let moreId = null;        // problem whose action strip (Open card, Continue here) is open; one at a time
   let busy = false;         // true while a save is running
   let wantScroll = 'start'; // 'start' (first draw), 'smooth' (after Continue here) or null
   let justChecked = null;   // problem that was just checked (small +10 XP pop)
@@ -130,10 +132,16 @@ function mount(root, ctx) {
 
   function problemRow(problem, isNext) {
     const popped = justChecked === problem.id;
+    // Two actions live behind one "more" button: Open card (only when the problem has a card) and Continue here (never on Next up).
+    const canCard = canOpenCard(problem.id);
+    const canContinue = !isNext;
+    const hasMore = canCard || canContinue;
+    const stripOpen = hasMore && moreId === problem.id;
     const classes = ['prow'];
     if (problem.solved) classes.push('is-solved');
     if (confirmId === problem.id) classes.push('is-confirming');
     if (popped) classes.push('is-pop');
+    if (hasMore) classes.push('has-more');
     const rowButton = h('button', {
       type: 'button',
       role: 'checkbox',
@@ -150,22 +158,30 @@ function mount(root, ctx) {
           isNext ? h('span', { class: 'prow__next' }, 'Next up') : null,
           problem.skipped ? h('span', { class: 'prow__skipped' }, 'Skipped') : null)),
       popped ? h('span', { class: 'xp-pop', 'aria-hidden': 'true' }, '+10 XP') : null);
-    // The row itself ticks the problem, so "Continue here" is its own button beside it (never a button inside a button).
-    const goButton = isNext ? null : h('button', {
+    // The row itself ticks the problem, so the "more" button is its SIBLING (never a button inside a button).
+    const moreButton = hasMore ? h('button', {
       type: 'button',
-      class: 'prow__go',
-      'aria-label': `Continue here from #${problem.id}`,
-      onclick: () => onContinueProblem(problem),
-    }, 'Continue here');
-    // "Open card" shows only for a problem that has a revision card. It just opens the Cards tab on that card.
-    const cardButton = canOpenCard(problem.id) ? h('button', {
-      type: 'button',
-      class: 'prow__card',
-      'aria-label': `Open card for #${problem.id}`,
-      onclick: () => openCardFor(problem.id),
-    }, 'Open card') : null;
-    const side = cardButton || goButton ? h('div', { class: `prow__side${cardButton ? ' prow__side--card' : ''}` }, cardButton, goButton) : null;
-    return h('div', { class: 'prow-item' }, rowButton, side);
+      class: `prow__more${stripOpen ? ' is-open' : ''}`,
+      'aria-expanded': stripOpen ? 'true' : 'false',
+      'aria-label': `More for #${problem.id}`,
+      dataset: { moreId: String(problem.id) },
+      onclick: () => onToggleMore(problem.id),
+    }, icon('more-actions', 24)) : null;
+    // The strip is in the page ONLY while it is open, so a closed one cannot be tabbed to or read out.
+    const strip = stripOpen ? h('div', { class: 'prow__actions' },
+      canCard ? h('button', {
+        type: 'button',
+        class: 'prow__card',
+        'aria-label': `Open card for #${problem.id}`,
+        onclick: () => openCardFor(problem.id),
+      }, icon('card', 18), h('span', null, 'Open card')) : null,
+      canContinue ? h('button', {
+        type: 'button',
+        class: 'prow__go',
+        'aria-label': `Continue here from #${problem.id}`,
+        onclick: () => onContinueProblem(problem),
+      }, icon('arrow-right', 18), h('span', null, 'Continue here')) : null) : null;
+    return h('div', { class: 'prow-item' }, h('div', { class: 'prow-line' }, rowButton, moreButton), strip);
   }
 
   function footerFor(node) {
@@ -210,6 +226,7 @@ function mount(root, ctx) {
     if (!model || !model.nodes.has(key)) return;
     openKey = key;
     confirmId = null;
+    moreId = null;
     sheet = openSheet({ hue: model.nodes.get(key).hue, onClose: onSheetClosed });
     refreshSheet();
   }
@@ -218,15 +235,31 @@ function mount(root, ctx) {
     const key = openKey;
     openKey = null;
     confirmId = null;
+    moreId = null;
     sheet = null;
     const button = key ? nodeButtons.get(key) : null;
     if (button && typeof button.focus === 'function') button.focus({ preventScroll: true });
+  }
+
+  // ---------- the "more" button ----------
+
+  // Opens the strip under that row (closing any other one) or closes it again. The sheet redraws, so the button is
+  // found again afterwards and gets the focus back; a freshly opened strip is scrolled into view.
+  function onToggleMore(problemId) {
+    if (!sheet || !sheet.isOpen()) return;
+    moreId = moreId === problemId ? null : problemId;
+    refreshSheet();
+    const button = Array.from(sheet.el.querySelectorAll('[data-more-id]')).find((b) => b.dataset.moreId === String(problemId));
+    if (button && typeof button.focus === 'function') button.focus({ preventScroll: true });
+    const strip = moreId === null ? null : sheet.el.querySelector('.prow__actions');
+    if (strip && typeof strip.scrollIntoView === 'function') strip.scrollIntoView({ block: 'nearest' });
   }
 
   // ---------- checking and unchecking ----------
 
   async function onToggle(problem) {
     if (busy) return;
+    moreId = null; // ticking or unchecking closes any open strip
     if (problem.solved) {
       confirmId = confirmId === problem.id ? null : problem.id; // ask first
       refreshSheet();

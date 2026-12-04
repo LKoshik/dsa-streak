@@ -269,3 +269,38 @@ Branch `feature/revision-cards`. The three "open decisions" above are now decide
   takes over the entry. An entry left behind by "Open card" inside a Path sheet is stepped over when Back reaches it. The
   router is unchanged. `followDeepLink` now tidies the address BEFORE opening the sheet.
 - Known edge: if the page is reloaded while a sheet is open, the first Back afterwards shows the screen that had the sheet.
+
+## Path sheet decluttered ("more" button + action strip), note arrow (December 2026)
+Branch `feature/revision-cards`. Two small changes; nothing else moved. Home, `ui/sheet.js`, `src/cards/` and `src/pwa/sw.js` are untouched.
+
+- **Path section sheet** (`features/path/index.js` `problemRow`): the stacked side column (`prow__side`) is gone. A row that has at
+  least one action shows ONE small "more" button (`prow__more`, icon `more-actions`, two stacked pills) inside its right edge. It is the
+  SIBLING of the checkbox row, never inside it. Tapping it opens a strip (`prow__actions`) directly under that row with, side by
+  side, **Open card** (icon `card`, only when `canOpenCard(id)`) and **Continue here** (icon `arrow-right`, never on the Next up
+  row). One action fills the strip. A row with no action (Next up without a card) has no more button.
+  - Markup per problem: `div.prow-item > [div.prow-line > (button.prow, button.prow__more)] + optional div.prow__actions`.
+  - The open strip is a variable of the Path feature (`moreId`). One strip at a time; the strip is in the page ONLY while open (so it
+    cannot be tabbed to or read out when closed). `moreId` resets when the sheet closes and when a node opens. Ticking, unchecking
+    or any row tap closes the strip. An unrelated redraw of the sheet (another solve) keeps it.
+  - More button: `type=button`, `aria-expanded`, `aria-label="More for #<id>"`, 48px wide and as tall as the row. After a toggle the
+    sheet redraws, so focus is put back on that row's more button (found by `data-more-id`, `preventScroll`); an opened strip is
+    scrolled into view with `block: 'nearest'` (`scroll-margin-bottom` keeps its lip clear of the footer).
+  - The strip buttons keep the classes `prow__go` (Continue here) and `prow__card` (Open card) and the aria-labels
+    "Continue here from #<id>" / "Open card for #<id>". Behaviour is unchanged (`onContinueProblem`, `openCardFor`); Open card writes nothing.
+  - CSS: all of it is in `main.css` (the old `prow__side` / `prow__card` rules in `cards.css` are removed, because `cards.css` is
+    imported FIRST and a same-strength rule in `main.css` would beat it). `.prow-item` is now a column (one rule only). The row gets
+    `padding-right: 52px` (`.has-more`); the "+10 XP" pop moved left (`right: 56px`) so it is not under the button. No animation was added.
+  - New icons in `ui/icons.js`: `more-actions`, `card`.
+- **Note arrow** (`cards.css`): `.cards-note__toggle` got `justify-content: space-between`: "Note" on the left, the arrow at the far
+  right (16px from the row's right edge). Same 44px row, whole row still toggles, `aria-expanded` and keyboard unchanged.
+- **Tests**: 701 -> 716. Rewritten because they read the old side column or the old icon list: `tests/path-dom.test.js` (the
+  sheet-opens test, "Open card shows on every row...", "a problem without a card...", "Open card goes to #/cards/<number>...",
+  "tapping Open card never ticks the row"), `tests/skip-continue.test.js` (three Path tests that clicked `prow__go` directly), and
+  `tests/svg-icons.test.js` (icon name list + the two new icons). They now open the strip first. New tests cover the more button,
+  the strip, focus, one-at-a-time, reset, `<b>` titles as text and the CSS rules (`tests/path-dom.test.js`) and the note arrow CSS
+  (`tests/cards-note-editor.test.js`).
+- **Checked in a real browser** (Chromium, 390x800 and 360x640, light and dark): closed sheet, strip open, a 54-char title with a card
+  (#160), the longest title without a card (#355), Next up without a card (#83), keyboard (Tab order is row, more, row, more;
+  Enter and Space open; Tab reaches Open card then Continue here; Escape closes the sheet), Android Back (the sequence Path sheet,
+  Open card, Back, Back ends on the same screens and states as the OLD build), offline (service worker on, network off), and the Home
+  Next up card (same top, height and width as the old build at both sizes).

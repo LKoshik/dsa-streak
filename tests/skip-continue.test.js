@@ -169,13 +169,19 @@ test('home: when only skipped problems are left it says so (not "all done")', as
 
 // ---------- Path ----------
 
+// Opens the strip under the index-th problem row of the open sheet and returns that row's item (the sheet redraws).
+const openStripOn = (index) => {
+  byClass(byClass(sheetLayer(), 'prow-item')[index], 'prow__more')[0].click();
+  return byClass(sheetLayer(), 'prow-item')[index];
+};
+
 test('path: Continue here on a problem row moves Next up there, and Home shows the same problem', async () => {
   await setup();
   const root = mountScreen(path);
   nodeButton(root, 't0s0').click();
-  const go = byClass(sheetLayer(), 'prow__go');
-  assert.equal(go.length, 5);
-  go[2].click(); // the 4th problem of the node (the first row is the Next up one and has no button)
+  assert.equal(byClass(sheetLayer(), 'prow__go').length, 0); // the strips are closed
+  assert.equal(byClass(openStripOn(0), 'prow__go').length, 0); // the first row is the Next up one: no Continue here
+  byClass(openStripOn(3), 'prow__go')[0].click(); // the 4th problem of the node
   await settle();
   assert.equal(nextId(), A[3]);
   assert.equal(sheetLayer(), null);
@@ -188,7 +194,7 @@ test('path: a problem in a later node can be continued from, and that node becom
   await setup();
   const root = mountScreen(path);
   nodeButton(root, 't0s1').click();
-  byClass(sheetLayer(), 'prow__go')[1].click(); // second row of the second node: first row is not Next up here, so all 5-6 rows have buttons
+  byClass(openStripOn(1), 'prow__go')[0].click(); // second row of the second node: first row is not Next up here, so all 5-6 rows have Continue here
   await settle();
   assert.equal(nextId(), B[1]);
   assert.ok(byClass(root, 'node').find((n) => n.dataset.key === 't0s1').classList.contains('node--current'));
@@ -215,7 +221,7 @@ test('path: a skipped problem has a Skipped tag, is passed over, and comes back 
   assert.ok(hasText(rows[0], 'Skipped'));
   assert.ok(!hasText(rows[1], 'Skipped'));
   assert.ok(hasText(rows[1], 'Next up'));
-  byClass(sheetLayer(), 'prow__go')[0].click(); // the skipped problem's own Continue here
+  byClass(openStripOn(0), 'prow__go')[0].click(); // the skipped problem's own Continue here
   await settle();
   assert.equal(nextId(), A[0]);
   assert.deepEqual(actions.store.get().settings.skippedIds, []);

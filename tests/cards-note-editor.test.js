@@ -158,6 +158,26 @@ test('note box styles: folded up is hidden, the whole note shows, 44px targets, 
   assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.cards-note__toggle \.icon, \.cards-note__panel[^{]*\{ transition: none; \}/);
 });
 
+test('note box styles: "Note" stays on the left and the arrow sits at the far right, 16px from the row edge', () => {
+  const css = readFileSync(new URL('../src/styles/cards.css', import.meta.url), 'utf8');
+  const rule = /\n\.cards-note__toggle \{([^}]*)\}/.exec(css)[1];
+  assert.match(rule, /display: flex/);
+  assert.match(rule, /justify-content: space-between/);
+  assert.match(rule, /width: 100%/);
+  assert.match(rule, /padding: 0 var\(--space-lg\)/); // 16px: the arrow's right edge
+  assert.match(rule, /min-height: 44px/);
+  // The row is still one button holding the label first and the arrow last, so the whole row toggles.
+  setup();
+  const { editor } = make({ text: 'a note' });
+  const button = toggle(editor.el);
+  assert.equal(button.children.length, 2);
+  assert.ok(button.children[0].classList.contains('cards-note__label'));
+  assert.equal(button.children[1].getAttribute('data-icon'), 'chevron-down');
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  button.click();
+  assert.equal(button.getAttribute('aria-expanded'), 'true');
+});
+
 test('note box: typing saves after a pause, not before, and says Saved', async () => {
   setup();
   const { editor, calls } = make();
