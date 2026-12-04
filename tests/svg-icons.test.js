@@ -37,7 +37,7 @@ test('svgFromString: refuses markup that is not one complete element', () => {
 test('icons: every name makes a 24-grid svg of the asked size that takes the text colour', () => {
   start();
   assert.deepEqual([...ICON_NAMES].sort(), [
-    'arrow-right', 'backup', 'calendar', 'cards', 'check', 'chevron-down', 'flame', 'goal', 'home', 'path', 'pencil', 'settings', 'snowflake', 'stats', 'trophy', 'xp',
+    'arrow-right', 'backup', 'calendar', 'card', 'cards', 'check', 'chevron-down', 'flame', 'goal', 'home', 'more-actions', 'path', 'pencil', 'settings', 'snowflake', 'stats', 'trophy', 'xp',
   ]);
   for (const name of ICON_NAMES) {
     const el = icon(name, 18);
@@ -53,6 +53,16 @@ test('icons: every name makes a 24-grid svg of the asked size that takes the tex
   assert.equal(icon('check').getAttribute('width'), '24'); // default size
   assert.equal(icon('check').getAttribute('stroke-width'), '3');
   assert.equal(icon('home').getAttribute('stroke-width'), '2');
+  // The two icons of the Path sheet's action strip: two stacked pills, and a card with two text lines. Both are outlines.
+  const more = icon('more-actions');
+  assert.equal(more.getAttribute('fill'), 'none');
+  assert.equal(more.getAttribute('stroke-width'), '2');
+  assert.deepEqual(more.children.map((c) => c.tagName), ['rect', 'rect']);
+  assert.deepEqual(more.children.map((c) => c.getAttribute('rx')), ['3', '3']);
+  const card = icon('card');
+  assert.equal(card.getAttribute('fill'), 'none');
+  assert.equal(card.getAttribute('stroke-width'), '2');
+  assert.deepEqual(card.children.map((c) => c.tagName), ['rect', 'path']);
   assert.throws(() => icon('nope'), /Unknown icon/);
   stop();
 });

@@ -1,6 +1,7 @@
 // Runs the real Path screen and bottom sheet against the pretend page.
 import test, { afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { installFakeDom, hasText, byClass } from './helpers/fake-dom.js';
 import { fakeStorage } from './helpers/fake-storage.js';
 import * as actions from '../src/state/actions.js';
@@ -136,7 +137,13 @@ test('path: tapping a node opens the sheet with its problems as checkboxes', asy
   // This node holds Next up: a note instead of the node's Continue here button, and no Continue here on that row.
   assert.ok(hasText(layer, 'Your Next up is here'));
   assert.equal(footerContinue(layer), null);
-  assert.equal(byClass(layer, 'prow__go').length, 5); // every other problem has its own Continue here
+  // Every row has one small more button (all six problems have a card); the strips are closed, so no Continue here is in the page yet.
+  assert.equal(byClass(layer, 'prow__more').length, 6);
+  assert.equal(byClass(layer, 'prow__go').length, 0);
+  byClass(layer, 'prow__more')[1].click();
+  assert.equal(byClass(sheetLayer(), 'prow__go').length, 1); // an open strip holds that problem's own Continue here
+  byClass(sheetLayer(), 'prow__more')[0].click();
+  assert.equal(byClass(sheetLayer(), 'prow__go').length, 0); // the Next up row never has one
 });
 
 test('path: Continue here on a node moves Next up to its first problem, closes the sheet and changes Home\'s Next up', async () => {
@@ -431,6 +438,11 @@ test('path: the ring is split into one arc per 5 problems of that subsection', a
 const cardButtons = (scope) => byClass(scope, 'prow__card');
 const rowItems = () => (sheetLayer() ? byClass(sheetLayer(), 'prow-item') : []);
 const rowId = (item) => Number(/#(\d+)/.exec(byClass(item, 'prow__meta')[0].textContent)[1]);
+// Taps the more button of the index-th row and returns that row again (the sheet redraws, so the old element is gone).
+const openStrip = (index) => {
+  byClass(rowItems()[index], 'prow__more')[0].click();
+  return rowItems()[index];
+};
 
 // Runs a test body with a pretend location, so the button's address change can be read back.
 async function withLocation(body) {
@@ -441,34 +453,36 @@ async function withLocation(body) {
   }
 }
 
-test('path: Open card shows on every row whose problem has a card, with its own label, and never as a Continue here', async () => {
+test('path: Open card is in the strip of every row whose problem has a card, with its own label, and never as a Continue here', async () => {
   await setup();
   const { root } = mountPath();
   nodeButton(root, 't0s0').click();
   assert.equal(rows().length, 6);
-  assert.equal(cardButtons(sheetLayer()).length, 6);
-  const first = cardButtons(rowItems()[0])[0];
+  assert.equal(cardButtons(sheetLayer()).length, 0); // closed strips are not in the page at all
+  for (let i = 0; i < 6; i += 1) assert.equal(cardButtons(openStrip(i)).length, 1, `row ${i} has Open card in its strip`);
+  const first = cardButtons(openStrip(0))[0];
   assert.equal(first.textContent.trim(), 'Open card');
   assert.equal(first.getAttribute('aria-label'), 'Open card for #1');
   assert.equal(first.tagName, 'button');
-  assert.equal(byClass(sheetLayer(), 'prow__go').length, 5); // Continue here is still only on the rows that are not Next up
-  assert.equal(byClass(rowItems()[0], 'prow__go').length, 0); // the Next up row has Open card only
+  assert.equal(byClass(first, 'icon--card').length, 1);
+  assert.equal(byClass(sheetLayer(), 'prow__go').length, 0); // the Next up row has Open card only
+  assert.equal(byClass(openStrip(1), 'prow__go').length, 1); // another row has both
+  assert.equal(byClass(sheetLayer(), 'prow__go').length, 1);
 });
 
 test('path: a problem without a card gets no Open card button, and keeps its Continue here', async () => {
   await setup();
   const { root } = mountPath();
   nodeButton(root, 't4s1').click(); // Recursion: Subsequence Pattern Problems, which starts with #83 (no card)
-  const items = rowItems();
-  assert.ok(items.length > 1);
-  const missing = items.filter((item) => !hasCard(rowId(item)));
-  const present = items.filter((item) => hasCard(rowId(item)));
-  assert.ok(missing.length >= 1 && present.length >= 1, 'this section mixes problems with and without a card');
-  for (const item of missing) {
-    assert.equal(cardButtons(item).length, 0);
-    assert.equal(byClass(item, 'prow__go').length, 1);
+  const count = rowItems().length;
+  assert.ok(count > 1);
+  const ids = rowItems().map(rowId);
+  assert.ok(ids.some((id) => !hasCard(id)) && ids.some((id) => hasCard(id)), 'this section mixes problems with and without a card');
+  for (let i = 0; i < count; i += 1) {
+    const item = openStrip(i);
+    assert.equal(cardButtons(item).length, hasCard(ids[i]) ? 1 : 0, `#${ids[i]}`);
+    assert.equal(byClass(item, 'prow__go').length, 1, `#${ids[i]} keeps Continue here`);
   }
-  for (const item of present) assert.equal(cardButtons(item).length, 1);
 });
 
 test('path: Open card goes to #/cards/<number> and changes nothing: no solve, no streak, no XP, no setting', async () => {
@@ -478,7 +492,7 @@ test('path: Open card goes to #/cards/<number> and changes nothing: no solve, no
     nodeButton(root, 't0s0').click();
     const before = { ...actions.store.get() };
     const homeBefore = selectors.selectHome(before);
-    cardButtons(rowItems()[2])[0].click(); // #3
+    cardButtons(openStrip(2))[0].click(); // #3
     assert.equal(location.hash, '#/cards/3');
     const after = actions.store.get();
     assert.equal(after.solves, before.solves);
@@ -495,12 +509,285 @@ test('path: tapping Open card never ticks the row (it is a separate button, not 
   await withLocation(async () => {
     const { root } = mountPath();
     nodeButton(root, 't0s0').click();
-    const item = rowItems()[1];
+    const item = openStrip(1);
     const checkbox = byClass(item, 'prow')[0];
     assert.equal(cardButtons(checkbox).length, 0, 'no button inside the checkbox button');
+    assert.equal(byClass(checkbox, 'prow__more').length, 0, 'the more button is beside the checkbox button, not inside it');
     cardButtons(item)[0].click();
     await settle();
     assert.equal(checkbox.getAttribute('aria-checked'), 'false');
     assert.equal(actions.store.get().solves.length, 0);
   });
+});
+
+// ---------- the "more" button and the action strip ----------
+
+const moreButtons = (scope) => byClass(scope, 'prow__more');
+const stripsIn = (scope) => byClass(scope, 'prow__actions');
+const itemCount = (scope) => byClass(scope, 'prow-item').length;
+const stripLabels = (item) => stripsIn(item).flatMap((strip) => strip.findAll((e) => e.tagName === 'button')).map((b) => b.getAttribute('aria-label'));
+
+test('path more button: one per row that has an action, as the SIBLING of the checkbox row, 44px or wider, never inside it', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  const items = rowItems();
+  assert.equal(items.length, 6);
+  for (const item of items) {
+    assert.equal(item.children.length, 1, 'closed: the item holds only the row line');
+    const line = item.children[0];
+    assert.ok(line.classList.contains('prow-line'));
+    assert.equal(line.children.length, 2);
+    assert.ok(line.children[0].classList.contains('prow') && line.children[0].getAttribute('role') === 'checkbox');
+    const more = line.children[1];
+    assert.ok(more.classList.contains('prow__more'));
+    assert.equal(more.tagName, 'button');
+    assert.equal(more.getAttribute('type'), 'button');
+    assert.equal(more.getAttribute('aria-expanded'), 'false');
+    assert.equal(moreButtons(line.children[0]).length, 0);
+    assert.equal(byClass(more, 'icon--more-actions').length, 1);
+  }
+  assert.equal(moreButtons(items[0])[0].getAttribute('aria-label'), 'More for #1');
+  assert.ok(rows().every((r) => r.classList.contains('has-more')));
+  assert.equal(byClass(sheetLayer(), 'prow__side').length, 0, 'the stacked side column is gone');
+});
+
+test('path more button: the Next up row has none when its problem has no card; every other row still has one', async () => {
+  await setup();
+  await actions.continueFrom(83); // #83 has no card (see the section test above)
+  const { root } = mountPath();
+  nodeButton(root, 't4s1').click();
+  const items = rowItems();
+  assert.equal(rowId(items[0]), 83);
+  assert.ok(!hasCard(83));
+  assert.ok(hasText(items[0], 'Next up'));
+  assert.equal(moreButtons(items[0]).length, 0, 'no action, so no more button');
+  assert.ok(!rows()[0].classList.contains('has-more'));
+  for (const item of items.slice(1)) assert.equal(moreButtons(item).length, 1, `#${rowId(item)}`);
+});
+
+test('path more button: Next up with a card has the button, and its strip holds Open card only (no Continue here)', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  assert.ok(hasText(rows()[0], 'Next up'));
+  assert.deepEqual(stripLabels(openStrip(0)), ['Open card for #1']);
+});
+
+test('path strip: it is in the page ONLY while open, and closes with the same button', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  assert.equal(stripsIn(sheetLayer()).length, 0);
+  assert.equal(cardButtons(sheetLayer()).length + byClass(sheetLayer(), 'prow__go').length, 0);
+  const item = openStrip(1);
+  assert.equal(stripsIn(sheetLayer()).length, 1);
+  assert.equal(stripsIn(item).length, 1, 'directly under that row');
+  assert.ok(item.children[1].classList.contains('prow__actions'));
+  assert.deepEqual(stripLabels(item), ['Open card for #2', 'Continue here from #2']);
+  assert.deepEqual(byClass(item.children[1], 'prow__card')[0].textContent.trim(), 'Open card');
+  assert.deepEqual(byClass(item.children[1], 'prow__go')[0].textContent.trim(), 'Continue here');
+  assert.equal(byClass(item.children[1], 'icon--arrow-right').length, 1);
+  assert.equal(byClass(item.children[1], 'icon--card').length, 1);
+  byClass(item, 'prow__more')[0].click(); // the same button again
+  assert.equal(stripsIn(sheetLayer()).length, 0);
+  assert.equal(itemCount(sheetLayer()), 6);
+});
+
+test('path strip: one strip open at a time, aria-expanded follows, and the more button keeps the focus', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  const expanded = () => moreButtons(sheetLayer()).map((b) => b.getAttribute('aria-expanded'));
+  assert.deepEqual(expanded(), ['false', 'false', 'false', 'false', 'false', 'false']);
+  openStrip(2);
+  assert.deepEqual(expanded(), ['false', 'false', 'true', 'false', 'false', 'false']);
+  assert.ok(moreButtons(sheetLayer())[2].classList.contains('is-open'));
+  assert.equal(document.activeElement, moreButtons(sheetLayer())[2], 'focus is back on the (new) more button');
+  openStrip(4); // opening another row closes the first
+  assert.deepEqual(expanded(), ['false', 'false', 'false', 'false', 'true', 'false']);
+  assert.equal(stripsIn(sheetLayer()).length, 1);
+  assert.equal(rowId(rowItems()[4]), 5);
+  assert.equal(stripsIn(rowItems()[4]).length, 1);
+  assert.equal(document.activeElement, moreButtons(sheetLayer())[4]);
+  assert.ok(!moreButtons(sheetLayer())[2].classList.contains('is-open'));
+  openStrip(4); // and closes again
+  assert.deepEqual(expanded(), ['false', 'false', 'false', 'false', 'false', 'false']);
+  assert.equal(document.activeElement, moreButtons(sheetLayer())[4]);
+});
+
+test('path strip: a freshly opened strip is scrolled into view (nearest)', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  const calls = [];
+  const proto = document.createElement('div').constructor.prototype;
+  const saved = proto.scrollIntoView;
+  proto.scrollIntoView = function scrollIntoView(options) { calls.push({ el: this, options }); };
+  try {
+    openStrip(3);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].el.classList.contains('prow__actions'));
+    assert.deepEqual(calls[0].options, { block: 'nearest' });
+    openStrip(3); // closing scrolls nothing
+    assert.equal(calls.length, 1);
+  } finally {
+    if (saved) proto.scrollIntoView = saved; else delete proto.scrollIntoView;
+  }
+});
+
+test('path strip: tapping the row still ticks the problem, and closes an open strip', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  openStrip(1);
+  rows()[2].click(); // tick #3 while the strip of #2 is open
+  await settle();
+  assert.ok(actions.store.get().solves.some((s) => s.problemId === 3));
+  assert.equal(rows()[2].getAttribute('aria-checked'), 'true');
+  assert.equal(stripsIn(sheetLayer()).length, 0);
+  assert.equal(moreButtons(sheetLayer()).length, 6);
+});
+
+test('path strip: unchecking still asks first (Keep it / Uncheck), and the strip stays out of the way', async () => {
+  await setup({ solves: [solve(1)] });
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  openStrip(0);
+  assert.equal(stripsIn(sheetLayer()).length, 1);
+  rows()[0].click(); // #1 is solved: ask first
+  await settle();
+  assert.ok(hasText(sheetLayer(), 'Uncheck #1'));
+  assert.equal(actions.store.get().solves.length, 1, 'nothing is unchecked yet');
+  assert.equal(stripsIn(sheetLayer()).length, 0);
+  assert.ok(rows()[0].classList.contains('is-confirming'));
+  buttonWithText(sheetLayer(), 'Keep it').click();
+  assert.equal(actions.store.get().solves.length, 1);
+  rows()[0].click();
+  await settle();
+  buttonWithText(sheetLayer(), 'Uncheck').click();
+  await settle();
+  assert.equal(actions.store.get().solves.length, 0);
+});
+
+test('path strip: Continue here from the strip works as before (moves Next up, closes the sheet, toast)', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  byClass(openStrip(3), 'prow__go')[0].click(); // #4
+  await settle();
+  assert.equal(next().problem.id, 4);
+  assert.equal(sheetLayer(), null);
+  assert.ok(hasText(dom.body, 'Next up: Arrays · #4'));
+});
+
+test('path strip: Open card from the strip goes to the card and writes nothing; the footer works as before', async () => {
+  await setup({ solves: [solve(1)] });
+  await withLocation(async () => {
+    const { root } = mountPath();
+    nodeButton(root, 't0s0').click();
+    const before = { ...actions.store.get() };
+    const homeBefore = selectors.selectHome(before);
+    const writes = JSON.stringify(fake.solves);
+    byClass(openStrip(4), 'prow__card')[0].click();
+    assert.equal(location.hash, '#/cards/5');
+    await settle();
+    const after = actions.store.get();
+    assert.equal(after.solves, before.solves);
+    assert.equal(after.settings, before.settings);
+    assert.deepEqual(selectors.selectHome(after), homeBefore);
+    assert.equal(JSON.stringify(fake.solves), writes);
+    assert.ok(sheetLayer(), 'the sheet itself stays until the router moves on');
+    // The node footer is untouched by the strip: Next up is #2 here, so it shows the note, not a button.
+    assert.ok(hasText(sheetLayer(), 'Your Next up is here'));
+  });
+});
+
+test('path strip: the strip closes when the sheet closes (X, Escape) and is not there when any node opens', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  openStrip(2);
+  assert.equal(stripsIn(sheetLayer()).length, 1);
+  sheetLayer().find((e) => e.classList.contains('sheet__close')).click();
+  assert.equal(sheetLayer(), null);
+  nodeButton(root, 't0s0').click(); // same node again
+  assert.equal(stripsIn(sheetLayer()).length, 0);
+  assert.deepEqual(moreButtons(sheetLayer()).map((b) => b.getAttribute('aria-expanded')), Array(6).fill('false'));
+  openStrip(1);
+  dom.pressKey('Escape');
+  assert.equal(sheetLayer(), null);
+  nodeButton(root, 't0s1').click(); // another node
+  assert.equal(stripsIn(sheetLayer()).length, 0);
+  assert.ok(moreButtons(sheetLayer()).every((b) => b.getAttribute('aria-expanded') === 'false'));
+});
+
+test('path strip: an unrelated redraw of the sheet (another problem ticked elsewhere) keeps the open strip', async () => {
+  await setup();
+  const { root } = mountPath();
+  nodeButton(root, 't0s0').click();
+  openStrip(2); // #3
+  await actions.markSolved(7); // some other change in the store redraws the sheet
+  await settle();
+  assert.equal(stripsIn(sheetLayer()).length, 1, 'an unrelated redraw keeps the open strip');
+  assert.equal(moreButtons(sheetLayer())[2].getAttribute('aria-expanded'), 'true');
+});
+
+test('path rows: a problem title is shown as text, never as HTML', async () => {
+  await setup();
+  const problem = getProblem(2);
+  const original = problem.title;
+  problem.title = '<b>x</b> & <img src=x onerror=alert(1)>';
+  try {
+    const { root } = mountPath();
+    nodeButton(root, 't0s0').click();
+    const title = byClass(rowItems()[1], 'prow__title')[0];
+    assert.equal(title.children.length, 1);
+    assert.equal(title.children[0].nodeType, 3, 'one text node, no elements');
+    assert.equal(title.textContent, '<b>x</b> & <img src=x onerror=alert(1)>');
+    assert.equal(sheetLayer().findAll((e) => e.tagName === 'b' || e.tagName === 'img').length, 0);
+  } finally {
+    problem.title = original;
+  }
+});
+
+test('path sheet styles: one .prow-item rule (a column), a 48px more button, a 44px strip, no side column left', () => {
+  const main = readFileSync(new URL('../src/styles/main.css', import.meta.url), 'utf8');
+  const cards = readFileSync(new URL('../src/styles/cards.css', import.meta.url), 'utf8');
+  const rule = (css, selector) => {
+    const found = [...css.matchAll(new RegExp(`(?:^|\\n)${selector.replace(/[.\\]/g, '\\$&')} \\{([^}]*)\\}`, 'g'))];
+    assert.equal(found.length, 1, `exactly one ${selector} rule`);
+    return found[0][1];
+  };
+  const item = rule(main, '.prow-item');
+  assert.match(item, /display: flex/);
+  assert.match(item, /flex-direction: column/);
+  assert.match(item, /align-items: stretch/);
+  assert.match(item, /gap: 0/);
+  const line = rule(main, '.prow-line');
+  assert.match(line, /position: relative/);
+  assert.match(line, /display: flex/);
+  assert.match(line, /width: 100%/);
+  const more = rule(main, '.prow__more');
+  assert.match(more, /position: absolute/);
+  assert.match(more, /right: 0; top: 0; bottom: 0; width: 48px/);
+  assert.match(more, /background: transparent/);
+  assert.match(more, /border: 0/);
+  assert.match(more, /color: var\(--muted\)/);
+  assert.match(more, /place-items: center/);
+  assert.match(main, /\.prow__more\.is-open \.icon--more-actions rect \{ fill: currentColor; \}/);
+  assert.match(main, /\.prow__more\.is-open \{ color: var\(--accent-ink\); \}/);
+  assert.match(rule(main, '.prow.has-more'), /padding-right: 52px/);
+  assert.match(main, /\.prow\.has-more \.xp-pop \{ right: 56px; \}/);
+  const strip = rule(main, '.prow__actions');
+  assert.match(strip, /display: flex/);
+  assert.match(strip, /gap: var\(--space-sm\)/);
+  const buttons = /\n\.prow__go, \.prow__card \{([^}]*)\}/.exec(main)[1];
+  assert.match(buttons, /min-height: 44px/);
+  assert.match(buttons, /flex: 1/);
+  assert.match(buttons, /color: var\(--accent-ink\)/);
+  assert.match(main, /\.prow__go:focus-visible, \.prow__card:focus-visible \{ outline: var\(--focus-ring\)/);
+  assert.match(main, /\.prow__go:active, \.prow__card:active \{ transform: translateY/);
+  for (const css of [main, cards]) assert.doesNotMatch(css, /prow__side/);
+  assert.doesNotMatch(cards, /\.prow__(go|card)\b/, 'the strip buttons are styled in one place (main.css)');
 });
